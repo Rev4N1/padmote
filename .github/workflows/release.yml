@@ -1,6 +1,5 @@
 # Push a tag vX.Y.Z (matching app/padmote/__init__.py) to publish a release:
 #
-#   padmote-X.Y.Z.img.xz     the SD card image: flash it with Raspberry Pi Imager
 #   padmote-wii-sd.zip       d2x cIOS Installer with Fakemote added, for the Wii's SD card
 #   padmote-X.Y.Z.tar.gz     the app, which installed Pis update themselves from
 #   SHA256SUMS
@@ -58,95 +57,8 @@ jobs:
           name: files
           path: dist/
 
-  image:
-    needs: test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Put padmote into the image stage
-        run: |
-          f=image/stage-padmote/00-padmote/files
-          mkdir -p "$f"
-          cp -R setup.sh app systemd "$f/"
-          find "$f" -name __pycache__ -prune -exec rm -rf {} +
-      - name: A password nobody knows
-        id: pw
-        run: |
-          # pi-gen needs one to skip the first-boot user wizard (which would wait
-          # at a screen the Pi doesn't have). Random per build, never shown.
-          p=$(openssl rand -base64 33 | tr -d '\n/+=')
-          echo "::add-mask::$p"
-          echo "password=$p" >> "$GITHUB_OUTPUT"
-      - id: build
-        uses: usimd/pi-gen-action@v2
-        with:
-          image-name: padmote
-          pi-gen-version: arm64
-          release: trixie
-          stage-list: stage0 stage1 stage2 ./image/stage-padmote
-          hostname: padmote
-          # An account with an unknown password: nothing to log in to, nothing
-          # to set up. Imager's own settings (Wi-Fi, a user, SSH) still apply.
-          username: padmote
-          password: ${{ steps.pw.outputs.password }}
-          disable-first-boot-user-rename: 1
-          enable-ssh: 0
-          locale: en_US.UTF-8
-          keyboard-keymap: us
-          keyboard-layout: English (US)
-          timezone: Etc/UTC
-          compression: xz
-          compression-level: 6
-          increase-runner-disk-size: true
-          pi-gen-release: padmote
-      - name: Check what's inside the image
-        run: |
-          set -eu
-          xz -dkc "${{ steps.build.outputs.image-path }}" > /tmp/padmote.img
-          dev=$(sudo losetup -P --show -f /tmp/padmote.img)
-          sudo mkdir -p /mnt/boot /mnt/root
-          sudo mount -o ro "${dev}p1" /mnt/boot
-          sudo mount -o ro "${dev}p2" /mnt/root
-          fail=0
-          need() { if sudo test "$@"; then echo "ok   $*"; else echo "MISSING $*"; fail=1; fi; }
-          has()  { if sudo grep -qxF "$2" "$1"; then echo "ok   $1: $2"; else echo "MISSING $1: $2"; fail=1; fi; }
-          r=/mnt/root
-          # current is an absolute link (right on the Pi), so resolve it inside the image.
-          v=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' app/padmote/__init__.py)
-          [ "$(sudo readlink $r/opt/padmote/current)" = "/opt/padmote/releases/$v" ] \
-              && echo "ok   current -> releases/$v" || { echo "MISSING current -> releases/$v"; fail=1; }
-          need -f $r/opt/padmote/releases/$v/app/padmote/__init__.py
-          need -f $r/opt/padmote/releases/$v/app/padmote/static/index.html
-          has $r/etc/modprobe.d/padmote.conf "install g_ether /bin/false"
-          need ! -e $r/etc/modules-load.d/usb-gadget.conf
-          need -L $r/etc/systemd/system/multi-user.target.wants/padmote.service
-          need -L $r/etc/systemd/system/timers.target.wants/padmote-update.timer
-          need -L $r/etc/systemd/system/bluetooth.target.wants/bluetooth.service
-          need -f $r/etc/NetworkManager/system-connections/padmote-hotspot.nmconnection
-          need -d $r/usr/lib/python3/dist-packages/evdev
-          need -d $r/usr/lib/python3/dist-packages/aiohttp
-          has /mnt/boot/config.txt "dtoverlay=dwc2,dr_mode=peripheral"
-          has $r/etc/modules-load.d/padmote.conf "libcomposite"
-          has $r/etc/hostname "padmote"
-          has $r/etc/bluetooth/main.conf "FastConnectable = true"
-          [ "$(sudo stat -c %a $r/etc/NetworkManager/system-connections/padmote-hotspot.nmconnection)" = 600 ] \
-              || { echo "hotspot file must be 600"; fail=1; }
-          sudo umount /mnt/boot /mnt/root; sudo losetup -d "$dev"; rm /tmp/padmote.img
-          exit $fail
-      - name: Name it
-        run: |
-          v=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' app/padmote/__init__.py)
-          mkdir -p dist
-          mv "${{ steps.build.outputs.image-path }}" "dist/padmote-$v.img.xz"
-          ls -l dist
-      - uses: actions/upload-artifact@v4
-        with:
-          name: image
-          path: dist/
-          compression-level: 0
-
   publish:
-    needs: [files, image]
+    needs: files
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

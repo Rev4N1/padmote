@@ -22,16 +22,34 @@ DualSense ── Bluetooth ──► Pi Zero 2 W ── USB cable ──► Wii 
 
 ### 1. The Pi
 
-1. Download **`padmote-X.Y.Z.img.xz`** from the [latest release](https://github.com/Rev4N1/padmote/releases/latest).
-2. Open [Raspberry Pi Imager](https://www.raspberrypi.com/software/) →
-   *Choose OS* → **Use custom** → pick that file → choose the micro-SD card →
-   **Write**. If Imager offers settings, you can add your home Wi-Fi there
-   (optional).
-3. Put the card in the Pi.
+1. Open [Raspberry Pi Imager](https://www.raspberrypi.com/software/): device
+   **Raspberry Pi Zero 2 W**, OS **Raspberry Pi OS (other) → Raspberry Pi OS
+   Lite (64-bit)**, then your micro-SD card.
+2. When it asks about settings, choose **Edit settings** and set: hostname
+   **`padmote`**, a username and password, **your home Wi-Fi**, and on the
+   *Services* tab **Enable SSH** (password). Write the card.
+3. Put the card in the Pi and power it from any USB charger (`PWR` port). Give
+   it two minutes, then open a terminal (Windows: *PowerShell*; Mac/Linux:
+   *Terminal*) and log in with the username you chose:
+
+   ```
+   ssh yourname@padmote.local
+   ```
+
+4. Install padmote (it asks for your password once, takes about 10 minutes and
+   reboots the Pi at the end):
+
+   ```
+   curl -fsSL https://raw.githubusercontent.com/Rev4N1/padmote/main/install.sh | sudo bash
+   ```
+
+Already have a Pi running Raspberry Pi OS Lite (Trixie)? Steps 3–4 are all it
+needs: the install renames it `padmote` and takes over its USB port (it
+removes Raspberry Pi OS's own "USB gadget mode").
 
 ### 2. The Wii (once)
 
-1. Download **`padmote-wii-sd.zip`** from the same release and copy its `apps`
+1. Download **`padmote-wii-sd.zip`** from the [latest release](https://github.com/Rev4N1/padmote/releases/latest) and copy its `apps`
    folder to the root of the Wii's SD card.
 2. On the Wii: Homebrew Channel → **d2x cIOS Installer**. Choose IOS base
    **58** and slot **252** (a ModMii setup already uses 248–251), and install.
@@ -60,9 +78,9 @@ DualSense ── Bluetooth ──► Pi Zero 2 W ── USB cable ──► Wii 
 To remap buttons, see the players or add a second one, open the page on your
 phone:
 
-- **At home**, if you set your Wi-Fi in Imager or on the page:
+- **At home**:
   **http://padmote.local**
-- **Otherwise**, the Pi makes its own Wi-Fi a minute after starting: join
+- **Away from home**, the Pi makes its own Wi-Fi a minute after starting: join
   **`padmote`** (password **`padmote123`**) and open **http://10.42.0.1**.
   From there you can put it on your home Wi-Fi.
 
@@ -118,11 +136,9 @@ It updates itself from this page's releases every day, when it has internet.
 
 ```
 app/padmote/      the bridge (Python 3): USB DualShock 4 gadget, controllers, web page, updates
-setup.sh          configures Raspberry Pi OS: used by the image build and by install.sh
-image/            the pi-gen stage that builds the SD card image
+setup.sh          configures Raspberry Pi OS (run by install.sh, safe to re-run)
 tools/            make_wii_pack.py: the Wii SD pack (d2x + Fakemote, ciosmaps.xml edited)
-install.sh        install on an existing Raspberry Pi OS Lite (Trixie):
-                  curl -fsSL https://raw.githubusercontent.com/Rev4N1/padmote/main/install.sh | sudo bash
+install.sh        fetches the latest release, checks it, runs setup.sh
 tests/            pytest; GitHub Actions runs them on every push
 ```
 
@@ -134,8 +150,7 @@ DualSense's buttons, motion and touchpad are grouped back into one). Rumble from
 the Wii goes back to the controller.
 
 **Releasing:** bump `__version__` in `app/padmote/__init__.py`, commit, push a
-tag `vX.Y.Z`. The *Release* workflow tests, builds the image (pi-gen, about an
-hour), the Wii pack (from the latest d2x and Fakemote) and the app tarball, and
+tag `vX.Y.Z`. The *Release* workflow tests, builds the Wii pack (from the latest d2x and Fakemote) and the app tarball, and
 publishes them; installed Pis update within a day (checksum-verified, rolled
 back if the new version doesn't start).
 
@@ -150,9 +165,7 @@ back if the new version doesn't start).
   GameCube games.
 - **[PicoGamepadConverter](https://github.com/Loc15/PicoGamepadConverter)**,
   for the ideas of pairing without an app and a shake button.
-- **[pi-gen](https://github.com/RPi-Distro/pi-gen)** and
-  [pi-gen-action](https://github.com/usimd/pi-gen-action) for the image, and
-  **[skidbladnir](https://github.com/Rev4N1/skidbladnir)** for the Pi setup.
+- **[skidbladnir](https://github.com/Rev4N1/skidbladnir)** for the Pi setup.
 
 padmote is not affiliated with Nintendo or Sony. "Wii", "DualSense" and
 "DualShock" are their trademarks, used only to describe compatibility. The USB

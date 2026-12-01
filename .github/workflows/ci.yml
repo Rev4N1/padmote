@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: shellcheck --severity=warning setup.sh install.sh image/stage-padmote/prerun.sh image/stage-padmote/00-padmote/01-run.sh
+      - run: shellcheck --severity=warning setup.sh install.sh
       - run: bash -n setup.sh && bash -n install.sh
       - name: systemd units are complete
         run: |
