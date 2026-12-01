@@ -16,11 +16,19 @@ from aiohttp import web
 
 from . import __version__, bt
 from .bridge import Bridge
-from .mapping import AXES, MACROS, TARGETS, WII_LABELS, Profile, capture_axis, capture_button
+from .mapping import AXES, MACROS, TARGETS, WII_LABELS, Profile, capture_axis, capture_button, input_label
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
 CAPTURE_TIMEOUT = 10.0
+
+
+def profile_json(p: Profile) -> dict:
+    """A profile plus readable names for every physical input in it."""
+    d = p.to_json()
+    ids = list(d["buttons"]) + [f"abs:{a['code']}" for a in d["axes"].values()]
+    d["labels"] = {i: input_label(i) for i in ids}
+    return d
 
 
 def _json_error(status: int, message: str) -> web.Response:
@@ -98,7 +106,7 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
             {
                 "model": c.model,
                 "name": c.name,
-                "profile": p.to_json(),
+                "profile": profile_json(p),
                 "targets": [{"id": t, "label": WII_LABELS.get(t, t), "macro": t in MACROS} for t in TARGETS],
                 "axes": [{"id": a, "label": WII_LABELS.get(a, a)} for a in AXES],
             }
@@ -118,7 +126,7 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
         p.buttons = {i: t for i, t in p.buttons.items() if t != target}
         p.axes.pop(target, None)
         bridge.save_profile(c.model, p)
-        return web.json_response({"ok": True, "profile": p.to_json()})
+        return web.json_response({"ok": True, "profile": profile_json(p)})
 
     @routes.post("/api/profile/{cid}/capture")
     async def capture(req):
@@ -151,7 +159,9 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
                         p.bind_axis(target, got[0], got[1])
                         p.buttons = {i: t for i, t in p.buttons.items() if t != target}
                         bridge.save_profile(c.model, p)
-                        return web.json_response({"ok": True, "input": f"abs:{got[0]}", "profile": p.to_json()})
+                        return web.json_response(
+                            {"ok": True, "input": input_label(f"abs:{got[0]}"), "profile": profile_json(p)}
+                        )
                 if target in TARGETS:
                     now = c.raw.active_inputs()
                     got = capture_button(before, {i for i in now if i.startswith("key:")} if target in AXES else now)
@@ -161,7 +171,7 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
                         if target in AXES:
                             p.axes.pop(target, None)
                         bridge.save_profile(c.model, p)
-                        return web.json_response({"ok": True, "input": got, "profile": p.to_json()})
+                        return web.json_response({"ok": True, "input": input_label(got), "profile": profile_json(p)})
                 await asyncio.sleep(0.01)
             return _json_error(408, "nothing pressed")
         finally:

@@ -148,6 +148,15 @@ def test_trigger_counts_as_pressed_only_one_way():
     assert f"abs:{m.ABS_Z}:+" in raw.active_inputs()
 
 
+def test_input_labels():
+    assert m.input_label(f"key:{m.BTN_SOUTH}") == "South (✕/A)"
+    assert m.input_label(f"abs:{m.ABS_HAT0Y}:-") == "D-pad up"
+    assert m.input_label(f"abs:{m.ABS_Z}") == "L2/LT trigger"
+    assert m.input_label(f"abs:{m.ABS_RX}:+") == "right stick X +"
+    assert m.input_label("key:999") == "button 999"
+    assert m.input_label("nonsense") == "nonsense"
+
+
 def test_profile_json_round_trip_drops_junk():
     p = Profile.from_json(
         {

@@ -166,14 +166,12 @@ async function loadPaired() {
 }
 
 function describe(profile, id, isAxis) {
+  const name = (i) => (profile.labels || {})[i] || i;
   if (isAxis) {
     const a = profile.axes[id];
-    const btn = Object.entries(profile.buttons).find(([, t]) => t === id);
-    if (a) return `axis ${a.code}${a.invert ? " (inverted)" : ""}`;
-    if (btn) return btn[0];
-    return "—";
+    if (a) return name(`abs:${a.code}`) + (a.invert ? " (inverted)" : "");
   }
-  const found = Object.entries(profile.buttons).filter(([, t]) => t === id).map(([i]) => i);
+  const found = Object.entries(profile.buttons).filter(([, t]) => t === id).map(([i]) => name(i));
   return found.length ? found.join(", ") : "—";
 }
 

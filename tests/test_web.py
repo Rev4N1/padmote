@@ -70,7 +70,8 @@ async def test_capture_binds_next_press(aiohttp_client, tmp_path):
     await task
     data = await r.json()
     assert r.status == 200, data
-    assert data["input"] == f"key:{m.BTN_EAST}"
+    assert data["input"] == "East (○/B)"
+    assert data["profile"]["labels"][f"key:{m.BTN_EAST}"] == "East (○/B)"
     assert Store(tmp_path).profile("054c:0ce6").buttons[f"key:{m.BTN_EAST}"] == "cross"
     assert c.id not in bridge.capturing
 

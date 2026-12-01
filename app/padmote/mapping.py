@@ -65,6 +65,64 @@ WII_LABELS = {
     "ry": "Right stick ↓",
 }
 
+# Readable names for the physical inputs the remap page shows. Linux names
+# buttons by position, so "South" is ✕ on PlayStation, A on Xbox, B on Nintendo.
+_KEY_NAMES = {
+    BTN_SOUTH: "South (✕/A)",
+    BTN_EAST: "East (○/B)",
+    BTN_NORTH: "North (△/Y)",
+    BTN_WEST: "West (□/X)",
+    BTN_C: "C",
+    BTN_TL: "L1/LB",
+    BTN_TR: "R1/RB",
+    BTN_TL2: "L2/LT",
+    BTN_TR2: "R2/RT",
+    BTN_SELECT: "Select/Create/View",
+    BTN_START: "Start/Options/Menu",
+    BTN_MODE: "Home/PS/Xbox",
+    BTN_THUMBL: "L3 (left stick click)",
+    BTN_THUMBR: "R3 (right stick click)",
+    BTN_DPAD_UP: "D-pad up",
+    BTN_DPAD_DOWN: "D-pad down",
+    BTN_DPAD_LEFT: "D-pad left",
+    BTN_DPAD_RIGHT: "D-pad right",
+    BTN_LEFT: "Touchpad click",
+}
+_ABS_NAMES = {
+    ABS_X: "left stick X",
+    ABS_Y: "left stick Y",
+    ABS_Z: "L2/LT trigger",
+    ABS_RX: "right stick X",
+    ABS_RY: "right stick Y",
+    ABS_RZ: "R2/RT trigger",
+    ABS_HAT0X: "d-pad X",
+    ABS_HAT0Y: "d-pad Y",
+}
+_HAT_DIRS = {
+    (ABS_HAT0X, "-"): "D-pad left",
+    (ABS_HAT0X, "+"): "D-pad right",
+    (ABS_HAT0Y, "-"): "D-pad up",
+    (ABS_HAT0Y, "+"): "D-pad down",
+}
+
+
+def input_label(input_id: str) -> str:
+    """'key:304' -> 'South (✕/A)', 'abs:16:-' -> 'D-pad left', 'abs:2' -> 'L2/LT trigger'."""
+    parts = input_id.split(":")
+    try:
+        code = int(parts[1])
+    except (IndexError, ValueError):
+        return input_id
+    if parts[0] == "key":
+        return _KEY_NAMES.get(code, f"button {code}")
+    if parts[0] == "abs":
+        if len(parts) == 3 and (code, parts[2]) in _HAT_DIRS:
+            return _HAT_DIRS[(code, parts[2])]
+        name = _ABS_NAMES.get(code, f"axis {code}")
+        return name + (f" {parts[2]}" if len(parts) == 3 else "")
+    return input_id
+
+
 PRESS_THRESHOLD = 0.3  # of an axis's full range, moved from rest, counts as pressed
 
 
