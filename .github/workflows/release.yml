@@ -99,6 +99,36 @@ jobs:
           compression-level: 6
           increase-runner-disk-size: true
           pi-gen-release: padmote
+      - name: Check what's inside the image
+        run: |
+          set -eu
+          xz -dkc "${{ steps.build.outputs.image-path }}" > /tmp/padmote.img
+          dev=$(sudo losetup -P --show -f /tmp/padmote.img)
+          sudo mkdir -p /mnt/boot /mnt/root
+          sudo mount -o ro "${dev}p1" /mnt/boot
+          sudo mount -o ro "${dev}p2" /mnt/root
+          fail=0
+          need() { if sudo test "$@"; then echo "ok   $*"; else echo "MISSING $*"; fail=1; fi; }
+          has()  { if sudo grep -qxF "$2" "$1"; then echo "ok   $1: $2"; else echo "MISSING $1: $2"; fail=1; fi; }
+          r=/mnt/root
+          need -f $r/opt/padmote/current/app/padmote/__init__.py
+          need -f $r/opt/padmote/current/app/padmote/static/index.html
+          need -L $r/etc/systemd/system/multi-user.target.wants/padmote.service
+          need -L $r/etc/systemd/system/timers.target.wants/padmote-update.timer
+          need -L $r/etc/systemd/system/bluetooth.target.wants/bluetooth.service
+          need -f $r/etc/NetworkManager/system-connections/padmote-hotspot.nmconnection
+          need -d $r/usr/lib/python3/dist-packages/evdev
+          need -d $r/usr/lib/python3/dist-packages/aiohttp
+          has /mnt/boot/config.txt "dtoverlay=dwc2,dr_mode=peripheral"
+          has $r/etc/modules-load.d/padmote.conf "libcomposite"
+          has $r/etc/hostname "padmote"
+          has $r/etc/bluetooth/main.conf "FastConnectable = true"
+          [ "$(sudo stat -c %a $r/etc/NetworkManager/system-connections/padmote-hotspot.nmconnection)" = 600 ] \
+              || { echo "hotspot file must be 600"; fail=1; }
+          sudo grep -q "^__version__ = \"$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' app/padmote/__init__.py)\"" \
+              $r/opt/padmote/current/app/padmote/__init__.py || { echo "wrong app version in image"; fail=1; }
+          sudo umount /mnt/boot /mnt/root; sudo losetup -d "$dev"; rm /tmp/padmote.img
+          exit $fail
       - name: Name it
         run: |
           v=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' app/padmote/__init__.py)
