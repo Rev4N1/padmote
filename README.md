@@ -264,9 +264,6 @@ picks it up within a day.
   GameCube games, and **[d2x cIOS](https://github.com/wiidev/d2x-cios)**.
 - **[skidbladnir](https://github.com/Rev4N1/skidbladnir)**, whose Pi setup this
   reuses.
-- Earlier commits of this repo hold an unmodified import of
-  [PepoMote](https://aplicaciones.pepotech.es/descargas/pepomote) 2.3.3
-  (GPL-3.0), from an approach that was dropped; none of it is used here.
 
 padmote is not affiliated with Nintendo or Sony. "Wii", "DualSense" and
 "DualShock" are their trademarks, used only to describe compatibility. The USB
