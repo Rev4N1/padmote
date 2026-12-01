@@ -18,4 +18,4 @@ PI_HOST=""                  # how this PC reaches it over Wi-Fi; empty = <PI_NAM
 
 # How many controllers the Wii sees (1-4). Each is one player. Can also be
 # changed later on the Pi's web page.
-PADS="2"
+PADS="1"

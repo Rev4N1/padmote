@@ -36,8 +36,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: shellcheck --severity=warning deploy.sh setup.sh
-      - run: bash -n deploy.sh && bash -n setup.sh
+      - run: shellcheck --severity=warning deploy.sh setup.sh install.sh
+      - run: bash -n deploy.sh && bash -n setup.sh && bash -n install.sh
       - name: systemd units are complete
         run: |
           for u in systemd/*; do

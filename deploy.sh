@@ -33,7 +33,7 @@ set +u
 # shellcheck source=/dev/null  # the user's file, not in this repo
 . "./$CONF"
 set -u
-: "${PI_USER:=}" "${PI_HOST:=}" "${PI_PASSWORD:=}" "${PADS:=2}"
+: "${PI_USER:=}" "${PI_HOST:=}" "${PI_PASSWORD:=}" "${PADS:=1}"
 [ -n "$PI_HOST" ] || PI_HOST="${PI_NAME:-}.local"
 
 require() {

@@ -26,146 +26,108 @@ DualSense ─┼──────────► Pi Zero 2 W ──────
   so logs live in RAM and settings are written atomically.
 
 > **Status: untested on real hardware.** The Pi side builds and its tests pass,
-> but nobody has played on a Wii with it yet. Start with **one** player (§6).
+> but nobody has played on a Wii with it yet. It starts with **one** player;
+> try more once that works (step 4).
 
-**Quick start.** Flash the card (§3), set up the Wii (§5), then:
+## Setup (about 30 minutes)
 
-```bash
-cp -n padmote.conf.example padmote.conf   # fill in every CHANGE_ME
-./deploy.sh                               # with the Pi booted on your Wi-Fi
-```
+### 1. What you need
 
-## 1. What you need
+- **A Raspberry Pi Zero 2 W**, a micro-SD card (8 GB or more), and a PC with
+  [Raspberry Pi Imager](https://www.raspberrypi.com/software/).
+- **A micro-USB to USB-A data cable** (not a charge-only one): it goes from the
+  Pi's inner port, marked **USB**, to the Wii, and powers the Pi too.
+- **A softmodded Wii** with the Homebrew Channel, USB Loader GX and a free rear
+  USB port.
+- **Your controllers**, and your phone for the web page.
 
-- **A Raspberry Pi Zero 2 W** and a micro-SD card (8 GB or more), with
-  [Raspberry Pi Imager](https://www.raspberrypi.com/software/) 2.x.
-- **A micro-USB to USB-A data cable**, from the Pi's inner **USB** port (not
-  `PWR`) to the Wii. It also powers the Pi.
-- **A softmodded Wii** with the Homebrew Channel and a USB loader (USB Loader
-  GX), and a free rear USB port. Your USB hard drive keeps port 0.
-- **Your controllers.**
-- **PC:** `bash` and `ssh`: Linux, macOS, or Git Bash on Windows.
-  [`sshpass`](https://sourceforge.net/projects/sshpass/) is optional: it types
-  the Pi's password for you (Linux/macOS).
+### 2. The Pi
 
-## 2. Configure
-
-```bash
-cp -n padmote.conf.example padmote.conf
-```
-
-Fill in every `CHANGE_ME`: the user and password you'll create in Imager, and
-`PADS`, how many players the Wii sees (1–4; changeable later on the web page).
-`padmote.conf` is git-ignored.
-
-## 3. Flash and set up the Pi (about 15 minutes)
-
-1. **Flash the card** with Raspberry Pi Imager: *Raspberry Pi Zero 2 W* →
-   *Raspberry Pi OS Lite (64-bit)* (Trixie). In Customisation, set:
-   - the hostname `padmote` (or your `PI_NAME`), and the user and password
-     from `padmote.conf`,
+1. **Flash the card.** In Raspberry Pi Imager choose *Raspberry Pi Zero 2 W* →
+   *Raspberry Pi OS Lite (64-bit)*. When it offers to customise, set:
+   - hostname **`padmote`**,
+   - a username and password (you'll type them once, in the next step),
    - your Wi-Fi and its country,
-   - **enable SSH**.
+   - **SSH on** (with password).
+2. **Start the Pi**: card in, plug it into any USB charger, wait 3 minutes.
+3. **Install padmote.** On your PC open a terminal (Windows: PowerShell), log
+   in to the Pi with your username, and type the password when asked:
 
-   Don't enable USB gadget mode: padmote uses that port for the Wii.
+   ```powershell
+   ssh <username>@padmote.local
+   ```
 
-2. **Boot it** from any USB charger (the `PWR` port is fine for this first
-   time) and wait 2–3 minutes for it to join your Wi-Fi.
-
-3. **Set it up:**
+   Then paste this on the Pi:
 
    ```bash
-   ./deploy.sh
+   curl -fsSL https://raw.githubusercontent.com/Rev4N1/padmote/main/install.sh | sudo bash
    ```
 
-   It reaches the Pi at `<PI_NAME>.local` (or `PI_HOST`), checks its hostname
-   before touching anything, copies `setup.sh` and the app from this checkout,
-   and runs the whole setup: updates, Bluetooth, the USB gadget, the app and
-   its updater. It reboots at the end. On Windows without `sshpass`, SSH asks
-   the password twice (copy, then run) and `sudo` once.
+   It takes about 10 minutes (system updates first) and reboots the Pi when it
+   finishes. From then on it updates itself; running the same line again is
+   also how you repair it.
+4. **Check it:** open **http://padmote.local** on your phone (same Wi-Fi). You
+   should see *Players* and a **Pair** button.
 
-   The same command is the maintenance run after changing `padmote.conf`.
+### 3. The Wii (once)
 
-   By hand: copy the files over and run `setup.sh` on the Pi:
+The Wii side is [Fakemote](https://github.com/xerpi/fakemote), a module that
+turns USB DualShock 4s into Wii Remotes. It's installed as an extra cIOS, next
+to the ones you have; it doesn't touch the Wii Menu. Have your NAND backup
+before starting.
 
-   ```powershell
-   scp -r setup.sh app systemd <PI_USER>@padmote.local:padmote-setup/
-   ```
-
-   ```powershell
-   ssh -t <PI_USER>@padmote.local "printf 'PI_NAME=padmote\nPADS=2\n' > padmote-setup/pi.conf && sudo bash padmote-setup/setup.sh; rm -rf padmote-setup"
-   ```
-
-4. **Open `http://padmote.local`** on your phone (same Wi-Fi). You should see
-   the players and a **Pair** button.
-
-## 4. Pair your controllers
-
-On the web page, press **Pair**, then put the controller in pairing mode:
-
-| Controller | Pairing mode |
-|---|---|
-| DualSense (PS5) | Hold **Create + PS** until the light bar flashes quickly |
-| DualShock 4 (PS4) | Hold **Share + PS** until the light bar flashes quickly |
-| Xbox (Bluetooth models) | Hold the **pair** button on top until the logo flashes fast |
-| Switch Pro, 8BitDo | Hold the **sync** button (8BitDo: in its Switch or X-input mode) |
-
-The page says when it's paired. From then on, pressing the controller's home
-button (PS, Xbox...) reconnects it whenever the Pi is on. The first controller
-to connect is player 1, the next player 2, and so on; the ↑ button on the page
-swaps players.
-
-**Paired controllers** on the page lists them, with **Forget** to remove one.
-
-## 5. Set up the Wii (once)
-
-The Wii side is [Fakemote](https://github.com/xerpi/fakemote), a module for
-d2x cIOS that turns USB DualShock 4s into Wii Remotes. You install it as an
-extra cIOS slot, next to the ones you have; it doesn't touch the System Menu.
-
-1. **Pick a free cIOS slot.** Don't overwrite the cIOS your loader uses: a
-   ModMii setup already has d2x in **248–251**. Open SysCheck (from the
-   [Open Shop Channel](https://oscwii.org/)) and pick a slot between 200 and 255
-   it doesn't list, for example **252**.
-2. **Get the files** on your SD card:
+1. **Choose a free cIOS slot.** Don't overwrite the cIOS your loader uses: a
+   ModMii setup already has d2x in **248–251**, so take **252** unless SysCheck
+   (from the [Open Shop Channel](https://oscwii.org/)) shows it's taken.
+2. **Copy to the SD card:**
    - [d2x cIOS Installer](https://github.com/wiidev/d2x-cios/releases) (the Wii
-     version) → `sd:/apps/d2x-cIOS-Installer-Wii/`,
-   - `FAKEMOTE.app` from [Fakemote's latest release](https://github.com/xerpi/fakemote/releases),
-     copied into the installer's folder for the d2x version you'll install
-     (for example `sd:/apps/d2x-cIOS-Installer-Wii/v11/beta3/d2x-v11-beta3/`).
-3. **Add Fakemote to base IOS 58** in `sd:/apps/d2x-cIOS-Installer-Wii/ciosmaps.xml`.
-   Find the line `<base ios="58" ...>`, add 1 to its `contentscount` and
-   `modulescount`, and after its last `<content ... module=...>` line add:
+     version) to `sd:/apps/d2x-cIOS-Installer-Wii/`,
+   - `FAKEMOTE.app` from [Fakemote's latest release](https://github.com/xerpi/fakemote/releases)
+     into the installer's folder for the d2x version you'll install, for example
+     `sd:/apps/d2x-cIOS-Installer-Wii/v11/beta3/d2x-v11-beta3/`.
+3. **Tell the installer about it.** Open `sd:/apps/d2x-cIOS-Installer-Wii/ciosmaps.xml`
+   in a text editor and find the line that starts with `<base ios="58"`:
+   - add 1 to its `contentscount` and to its `modulescount`,
+   - below the last `<content ...>` line of that base, add (with `0xNN` = the
+     highest `id` in that base plus one, in hex; e.g. after `0x24` comes `0x25`):
 
-   ```xml
-   <content id="0xNN" module="FAKEMOTE" tmdmoduleid="-1"/>
-   ```
-
-   where `0xNN` is the highest `id` in that base plus one, in hex. Base 58 is
-   the one that works with both rear USB ports (Fakemote's own advice).
-4. **Install it:** run d2x cIOS Installer from the Homebrew Channel, choose
-   base **58** and the free slot from step 1, and install.
-5. **Use it in USB Loader GX:** *Settings → Global Settings → Loader Settings
-   → Game IOS* = your new slot (for example 252), or set it per game in the
-   game's *Game Load* settings to try it on one game first. The loader's own
+     ```xml
+     <content id="0xNN" module="FAKEMOTE" tmdmoduleid="-1"/>
+     ```
+4. **Install:** on the Wii, open d2x cIOS Installer from the Homebrew Channel,
+   choose base **58** and slot **252**, and install.
+5. **USB Loader GX:** pick a game → its settings → *Game Load* → *Game IOS* =
+   **252**. Try one game first; once it works, set it for all games in
+   *Settings → Global Settings → Loader Settings → Game IOS*. The loader's own
    menus keep using your Wii Remote.
-6. **Plug the Pi** (inner **USB** port) into the Wii's free rear USB port.
 
-**GameCube games:** Nintendont doesn't use the cIOS, but it reads a USB
-DualShock 4 directly, and padmote is one: player 1 works in GameCube games
-with Nintendont's `054C_05C4.ini` controller profile (in `/controllers/`).
+**GameCube games** need none of this: Nintendont reads padmote directly, as a
+USB DualShock 4 (player 1), with the `054C_05C4.ini` profile in `/controllers/`.
 
-## 6. First test
+### 4. Play
 
-1. With `PADS=1` (one player), turn the Wii on and pair a controller.
-2. On `http://padmote.local`, the **Players** box says *The Wii is reading the
-   controllers* once the Wii runs the Fakemote cIOS (a game started from USB
-   Loader GX with the Game IOS from §5).
-3. In a game, check buttons, sticks, HOME (L3 or PS), and **L1 + L3** to switch
-   Classic Controller ⇄ Nunchuk.
-4. Then try **two players**: set *Players the Wii sees* to 2 on the page.
-   Whether the Wii's USB driver accepts two controllers on one USB plug is the
-   one thing this project hasn't proven yet - please report what you see.
+1. **Plug the Pi** into the Wii's free rear USB port (the Pi's **USB** port, not
+   `PWR`). Your hard drive stays in its port.
+2. **Pair your controller** on http://padmote.local: press **Pair**, then put
+   the controller in pairing mode:
+
+   | Controller | Pairing mode |
+   |---|---|
+   | DualSense (PS5) | Hold **Create + PS** until the light bar flashes quickly |
+   | DualShock 4 (PS4) | Hold **Share + PS** until the light bar flashes quickly |
+   | Xbox (Bluetooth models) | Hold the **pair** button on top until the logo flashes fast |
+   | Switch Pro, 8BitDo | Hold the **sync** button (8BitDo: in its Switch or X-input mode) |
+
+   After that, pressing its PS / home button reconnects it whenever the Wii is on.
+3. **Start the game** from USB Loader GX with your Wii Remote. The page says
+   *The Wii is reading the controllers*; play with the DualSense. HOME is L3 or
+   PS, **L1 + L3** switches Classic Controller ⇄ Nunchuk.
+4. **More players:** on the page, *Settings → Players the Wii sees* → 2. Whether
+   the Wii accepts two controllers through one USB plug is the one thing not
+   proven yet: if player 1 stops working, set it back to 1 and tell me.
+
+Each controller gets the next free player number and its light bar colour; the
+↑ button on the page swaps players, and **Buttons** remaps them.
 
 ## On the Wii
 
@@ -187,13 +149,17 @@ as single buttons you can put anywhere.
 ## How it works
 
 ```
-padmote.conf.example   every setting, in the order you fill them in
-deploy.sh              the one command you run on the PC
-setup.sh               runs on the Pi, one step at a time
+install.sh             what the setup line runs: latest release, checksum-verified, then setup.sh
+setup.sh               runs on the Pi as root, one step at a time
 app/padmote/           the bridge: Python 3, Debian's python3-evdev and python3-aiohttp
 systemd/               the service and the daily updater
+deploy.sh              for development: installs this checkout instead (padmote.conf.example)
 tests/                 pytest, run by GitHub Actions on every push
 ```
+
+On the Pi, `sudo bash setup.sh <step>` (from a release tarball) reruns one step.
+To change the number of players at install time:
+`curl -fsSL https://raw.githubusercontent.com/Rev4N1/padmote/main/install.sh | sudo env PADS=2 bash`.
 
 | `setup.sh` step | |
 |---|---|
@@ -201,7 +167,7 @@ tests/                 pytest, run by GitHub Actions on every push
 | `wifi` | Power saving off (lower latency), a dropped network retried forever. Wi-Fi is only for your phone's browser and updates; controllers use Bluetooth. |
 | `gadget` | `dtoverlay=dwc2,dr_mode=peripheral` and `libcomposite`, so the inner USB port acts as a device. Turns off Raspberry Pi OS's own USB gadget if it was on. |
 | `bluetooth` | BlueZ on, fast reconnects, re-pairing allowed. |
-| `app` | Installs the app from this checkout to `/opt/padmote/releases/<version>` (`current` points at it), enables `padmote.service` and the daily `padmote-update.timer`. |
+| `app` | Installs the app next to it to `/opt/padmote/releases/<version>` (`current` points at it), enables `padmote.service` and the daily `padmote-update.timer`. |
 
 The service (`python3 -m padmote run`):
 
@@ -230,7 +196,7 @@ picks it up within a day.
 
 ## Limits
 
-- **Multiple players need testing** on a real Wii (§6, step 4). If the Wii only
+- **Multiple players need testing** on a real Wii (Setup, step 4.4). If the Wii only
   sees the first one, the fix is on the Fakemote side.
 - **Menus:** controllers work where the Fakemote cIOS runs: in games. The Wii
   Menu and the loader's menus run on other IOS, so use a Wii Remote there.
@@ -252,8 +218,11 @@ picks it up within a day.
   Still nothing: *Forget* it on the page and retry.
 - **Wrong buttons:** *Buttons* next to the player, then *Set* on each wrong
   one. *Back to default* undoes all changes for that controller model.
-- **Logs:** `ssh <PI_USER>@padmote.local`, then `journalctl -u padmote -b`.
-  `sudo bash setup.sh app` (in a copy from deploy) reinstalls just the app.
+- **`padmote.local` doesn't open:** wait a few minutes after power-on; some
+  routers or Windows PCs don't resolve `.local` names, so try the Pi's IP
+  address from your router's device list instead.
+- **Something's broken:** run the install line again (step 2.3): it repairs and
+  updates. Logs: `ssh <username>@padmote.local`, then `journalctl -u padmote -b`.
 
 ## Credits
 

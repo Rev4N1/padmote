@@ -13,7 +13,7 @@ from pathlib import Path
 from .mapping import Profile
 
 DEFAULT_DIR = Path(os.environ.get("PADMOTE_STATE", "/var/lib/padmote"))
-DEFAULT_SETTINGS = {"pads": 2}
+DEFAULT_SETTINGS = {"pads": 1}
 
 
 def _read(path: Path, default):

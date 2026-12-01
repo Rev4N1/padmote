@@ -29,7 +29,7 @@ jobs:
           mkdir -p dist
           find app -name __pycache__ -prune -exec rm -rf {} +
           tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git log -1 --format=%ct)" \
-              -czf "dist/padmote-$VERSION.tar.gz" app systemd
+              -czf "dist/padmote-$VERSION.tar.gz" setup.sh app systemd
           (cd dist && sha256sum "padmote-$VERSION.tar.gz" > SHA256SUMS)
           cat dist/SHA256SUMS
       - name: Publish
@@ -37,3 +37,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* --title "padmote $VERSION" --generate-notes --verify-tag
+      - name: install.sh can fetch and verify it
+        run: PADMOTE_REPO="$GITHUB_REPOSITORY" PADMOTE_DRY_RUN=1 bash install.sh

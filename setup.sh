@@ -2,9 +2,9 @@
 # ========================================================
 # setup.sh - Raspberry Pi Zero 2 W as a controller bridge
 # for a Wii: Bluetooth controllers in, USB DualShock 4s
-# out. Runs as root on the Pi; deploy.sh copies it over
-# with the app and pi.conf (written from padmote.conf),
-# runs it, and deletes them.
+# out. Runs as root on the Pi, with the app and pi.conf
+# next to it: install.sh brings them from the latest
+# release, deploy.sh from a checkout of this repo.
 #
 #   setup.sh                                   everything
 #   setup.sh system|wifi|gadget|bluetooth|app  one step
@@ -21,10 +21,10 @@ hdr()  { printf '\n== %s\n' "$*"; }
 die()  { printf '  [FAIL] %s\n' "$*"; exit 1; }
 
 [ "$(id -u)" = 0 ] || die "run as root (sudo)"
-[ -r "$DIR/pi.conf" ] || die "pi.conf not found next to $0 - run this through ./deploy.sh"
-# shellcheck source=/dev/null  # written by deploy.sh next to this script
+[ -r "$DIR/pi.conf" ] || die "pi.conf not found next to $0 - run install.sh or ./deploy.sh instead"
+# shellcheck source=/dev/null  # written by install.sh or deploy.sh next to this script
 . <(tr -d '\r' < "$DIR/pi.conf")
-: "${PADS:=2}"
+: "${PADS:=1}"
 
 NEED_REBOOT=0
 CFG=/boot/firmware/config.txt
