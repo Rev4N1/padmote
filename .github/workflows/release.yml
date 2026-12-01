@@ -69,6 +69,14 @@ jobs:
           mkdir -p "$f"
           cp -R setup.sh app systemd "$f/"
           find "$f" -name __pycache__ -prune -exec rm -rf {} +
+      - name: A password nobody knows
+        id: pw
+        run: |
+          # pi-gen needs one to skip the first-boot user wizard (which would wait
+          # at a screen the Pi doesn't have). Random per build, never shown.
+          p=$(openssl rand -base64 33 | tr -d '\n/+=')
+          echo "::add-mask::$p"
+          echo "password=$p" >> "$GITHUB_OUTPUT"
       - id: build
         uses: usimd/pi-gen-action@v2
         with:
@@ -77,10 +85,10 @@ jobs:
           release: trixie
           stage-list: stage0 stage1 stage2 ./image/stage-padmote
           hostname: padmote
-          # A locked account: nothing to log in to, nothing to set up. Imager's
-          # own settings (Wi-Fi, a user, SSH) still apply if you choose them.
+          # An account with an unknown password: nothing to log in to, nothing
+          # to set up. Imager's own settings (Wi-Fi, a user, SSH) still apply.
           username: padmote
-          password: ''
+          password: ${{ steps.pw.outputs.password }}
           disable-first-boot-user-rename: 1
           enable-ssh: 0
           locale: en_US.UTF-8
