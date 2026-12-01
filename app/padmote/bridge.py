@@ -141,7 +141,7 @@ class Bridge:
                     body = ds4.encode(pad, 0)
                     if body != s.last_report or now - s.last_sent >= KEEPALIVE:
                         s.counter = (s.counter + 1) & 0xFFFF
-                        s.send(ds4.encode(pad, s.counter))
+                        s.send(ds4.encode(pad, s.counter, ds4.timestamp_now()))
                         s.last_report, s.last_sent = body, now
                     out = s.read_output()
                     if out and c is not None:

@@ -99,6 +99,7 @@ class ControllerManager:
         self.controllers: dict[str, Controller] = {}
         self.on_change = on_change or (lambda: None)
         self._known_paths: set[str] = set()
+        self._orphan_tries: dict[str, int] = {}
 
     async def run(self) -> None:
         while True:
@@ -156,9 +157,13 @@ class ControllerManager:
             dev.close()
             if INPUT_PROP_ACCELEROMETER in props or is_touchpad:
                 # Motion sensors or a touchpad whose gamepad isn't up yet:
-                # look at it again on the next scan.
-                self._known_paths.discard(dev.path)
+                # look at it again on the next scans, for up to 10 s.
+                tries = self._orphan_tries.get(dev.path, 0) + 1
+                self._orphan_tries[dev.path] = tries
+                if tries <= 10:
+                    self._known_paths.discard(dev.path)
             return
+        self._orphan_tries.pop(dev.path, None)
         if INPUT_PROP_ACCELEROMETER in props and c.motion is None:
             c.motion = dev
             absinfo = dict(dev.capabilities(absinfo=True).get(EV_ABS, []))

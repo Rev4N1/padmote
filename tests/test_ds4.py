@@ -70,6 +70,13 @@ def test_touch_encoding_matches_fakemote_parser():
     assert f2[1] | ((f2[2] & 0x0F) << 8) == round(0.5 * (ds4.TOUCH_W - 1))
 
 
+def test_timestamp_and_comparison():
+    assert struct.unpack_from("<H", encode(PadState(), 1, 0x1234), 10) == (0x1234,)
+    # With counter and timestamp left at 0, equal states encode equal.
+    assert encode(PadState(buttons={"cross"}), 0) == encode(PadState(buttons={"cross"}), 0)
+    assert 0 <= ds4.timestamp_now() <= 0xFFFF
+
+
 def test_accelerometer_scale():
     r = encode(PadState(accel=(0.5, -1.0, 2.0)), 0)
     assert struct.unpack_from("<hhh", r, 19) == (4096, -8192, 16384)

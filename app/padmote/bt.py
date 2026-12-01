@@ -125,12 +125,17 @@ class Pairing:
             log.exception("pairing failed")
             self.status, self.message = "failed", f"Pairing error: {e}"
         finally:
+            # Also on cancellation (service stopping): never leave bluetoothctl
+            # running with scanning on.
             try:
                 await send("scan off")
                 await send("quit")
                 await asyncio.wait_for(proc.wait(), 5)
-            except Exception:
-                proc.kill()
+            except BaseException as e:
+                if proc.returncode is None:
+                    proc.kill()
+                if isinstance(e, asyncio.CancelledError):
+                    raise
 
     async def _pair(self, mac: str) -> bool:
         out = await _ctl("--timeout", "20", "pair", mac, timeout=25)

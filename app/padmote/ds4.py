@@ -22,6 +22,7 @@ Nintendont's 054C_05C4.ini read:
 from __future__ import annotations
 
 import struct
+import time
 from dataclasses import dataclass, field
 
 VENDOR_ID = 0x054C
@@ -114,8 +115,14 @@ def _touch(t: tuple[float, float] | None, finger_id: int) -> bytes:
     return bytes((finger_id & 0x7F, x & 0xFF, ((x >> 8) & 0x0F) | ((y & 0x0F) << 4), (y >> 4) & 0xFF))
 
 
-def encode(state: PadState, counter: int) -> bytes:
-    """The 64-byte input report 0x01 for this state."""
+def timestamp_now() -> int:
+    """A DS4 report timestamp: units of 1/187500 s (5.33 us), wrapping at 16 bits."""
+    return int(time.monotonic() * 187500) & 0xFFFF
+
+
+def encode(state: PadState, counter: int, timestamp: int = 0) -> bytes:
+    """The 64-byte input report 0x01 for this state. counter and timestamp
+    change on every report sent; leave them 0 to compare two states."""
     b = state.buttons
     r = bytearray(REPORT_LEN)
     r[0] = 0x01
@@ -128,7 +135,7 @@ def encode(state: PadState, counter: int) -> bytes:
     r[7] = ((counter & 0x3F) << 2) | _bits(b, _BYTE7)
     r[8] = _clamp(state.l2_analog, 0, 255)
     r[9] = _clamp(state.r2_analog, 0, 255)
-    struct.pack_into("<H", r, 10, (counter * 188) & 0xFFFF)  # ~1.25 ms ticks of 5.33 us
+    struct.pack_into("<H", r, 10, timestamp & 0xFFFF)
     r[12] = 0x18
     struct.pack_into("<hhh", r, 13, *(_clamp(g, -32768, 32767) for g in state.gyro))
     struct.pack_into("<hhh", r, 19, *(_clamp(a * ACCEL_PER_G, -32768, 32767) for a in state.accel))
