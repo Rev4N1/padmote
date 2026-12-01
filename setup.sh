@@ -218,14 +218,26 @@ phase_gadget() {
 dwc2
 libcomposite
 EOF
-    # Raspberry Pi OS's own USB gadget (network over the cable) would take
-    # the same port: switch it off if Imager or an older setup enabled it.
-    local u
-    for u in $(systemctl list-unit-files --no-legend 'rpi-usb-gadget*' 2>/dev/null | awk '{print $1}'); do
-        if systemctl is-enabled --quiet "$u" 2>/dev/null; then
-            systemctl disable "$u" >/dev/null 2>&1 && NEED_REBOOT=1 || true
-        fi
-    done
+    # Raspberry Pi OS's own USB gadget (network over the cable, enabled by
+    # Imager's "USB gadget mode") would take the same port first: remove its
+    # package, which loads g_ether at every boot, and never load g_ether.
+    if dpkg -s rpi-usb-gadget >/dev/null 2>&1; then
+        local u
+        for u in $(systemctl list-unit-files --no-legend 'rpi-usb-gadget*' 2>/dev/null | awk '{print $1}'); do
+            systemctl disable "$u" >/dev/null 2>&1 || true
+        done
+        DEBIAN_FRONTEND=noninteractive apt-get -qq -o DPkg::Lock::Timeout=600 purge rpi-usb-gadget >/dev/null 2>&1 \
+            || warn "couldn't remove rpi-usb-gadget"
+        NEED_REBOOT=1
+    fi
+    if [ -f /etc/modules-load.d/usb-gadget.conf ]; then
+        rm -f /etc/modules-load.d/usb-gadget.conf
+        NEED_REBOOT=1
+    fi
+    write_if_changed /etc/modprobe.d/padmote.conf <<'EOF' && NEED_REBOOT=1 || true
+# Written by padmote's setup.sh: the USB port belongs to padmote's gadget.
+install g_ether /bin/false
+EOF
     if grep -q 'modules-load=dwc2,g_' /boot/firmware/cmdline.txt 2>/dev/null; then
         sed -i 's/ *modules-load=dwc2,g_[a-z_]*//' /boot/firmware/cmdline.txt
         NEED_REBOOT=1
