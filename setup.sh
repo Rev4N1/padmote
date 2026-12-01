@@ -103,6 +103,23 @@ EOF
     [ -e /run/reboot-required ] && NEED_REBOOT=1
     ok "updates install themselves, rebooting at 04:30 if needed"
 
+    hdr "Name"
+    # The page is promised at http://padmote.local, so the Pi is called padmote
+    # (the image already is). PADMOTE_KEEP_HOSTNAME=1 keeps the current name.
+    if [ "$LIVE" = 1 ] && [ -z "${PADMOTE_KEEP_HOSTNAME:-}" ] && [ "$(hostname)" != padmote ]; then
+        old=$(hostname)
+        hostnamectl set-hostname padmote
+        if grep -q "^127\.0\.1\.1" /etc/hosts; then
+            sed -i "s/^127\.0\.1\.1.*/127.0.1.1\tpadmote/" /etc/hosts
+        else
+            printf '127.0.1.1\tpadmote\n' >> /etc/hosts
+        fi
+        NEED_REBOOT=1
+        ok "renamed $old -> padmote"
+    else
+        ok "$(hostname)"
+    fi
+
     hdr "Watchdog"
     if write_if_changed /etc/systemd/system.conf.d/watchdog.conf <<'EOF'
 [Manager]
