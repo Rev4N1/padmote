@@ -24,6 +24,8 @@ HOTSPOT_PASSWORD = "padmote123"
 HOTSPOT_ADDRESS = "10.42.0.1"
 IFACE = "wlan0"
 FALLBACK_DELAY = 60  # seconds after start to wait for a home network
+RETRY_HOME = 180  # on the hotspot with nobody connected: try home this often
+HOME_WAIT = 30  # seconds to wait for a home network on each try
 
 
 async def _run(*args: str, timeout: float = 40) -> tuple[int, str]:
@@ -88,13 +90,44 @@ async def start_hotspot() -> bool:
     return rc == 0
 
 
+async def _hotspot_in_use() -> bool:
+    """A phone (or anything) is connected to the hotspot right now."""
+    rc, out = await _run("iw", "dev", IFACE, "station", "dump", timeout=10)
+    return rc == 0 and "Station" in out
+
+
+async def _try_home() -> bool:
+    """Close the hotspot and give NetworkManager time to rejoin a saved home
+    network. Back to the hotspot if none answers."""
+    await _run("nmcli", "connection", "down", HOTSPOT)
+    for _ in range(HOME_WAIT // 5):
+        await asyncio.sleep(5)
+        if (await status())["mode"] == "home":
+            log.info("back on the home Wi-Fi")
+            return True
+    log.info("no home Wi-Fi yet: hotspot again")
+    await start_hotspot()
+    return False
+
+
 async def fallback() -> None:
-    """At start: give the home network a minute, then open the hotspot."""
+    """Give the home network a minute, then open the hotspot; while on the
+    hotspot with nobody connected, keep trying home every few minutes, so a
+    router that was slow to start (or a short outage) doesn't leave the Pi
+    off the home network until the next restart."""
     await asyncio.sleep(FALLBACK_DELAY)
+    while True:
+        await fallback_step()
+        await asyncio.sleep(RETRY_HOME)
+
+
+async def fallback_step() -> None:
     st = await status()
     if st["mode"] == "off":
         log.info("no Wi-Fi network: opening the %s hotspot", HOTSPOT_SSID)
         await start_hotspot()
+    elif st["mode"] == "hotspot" and not await _hotspot_in_use():
+        await _try_home()
 
 
 async def join(ssid: str, password: str) -> tuple[bool, str]:

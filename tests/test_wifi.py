@@ -61,12 +61,49 @@ async def test_join_falls_back_to_hotspot(monkeypatch):
 async def test_fallback_only_when_offline(monkeypatch):
     run, calls = fake_run([(("nmcli", "-t"), (0, "GENERAL.STATE:100 (connected)\nGENERAL.CONNECTION:MyHome"))])
     monkeypatch.setattr(wifi, "_run", run)
-    monkeypatch.setattr(wifi, "FALLBACK_DELAY", 0)
-    await wifi.fallback()
+    await wifi.fallback_step()
     assert ("nmcli", "connection", "up", wifi.HOTSPOT) not in calls
 
     run, calls = fake_run([(("nmcli", "-t"), (0, "GENERAL.STATE:30 (disconnected)\nGENERAL.CONNECTION:"))])
     monkeypatch.setattr(wifi, "_run", run)
-    await wifi.fallback()
+    await wifi.fallback_step()
     assert ("rfkill", "unblock", "wifi") in calls
     assert ("nmcli", "connection", "up", wifi.HOTSPOT) in calls
+
+
+def _no_sleep(monkeypatch):
+    async def no_sleep(_):
+        pass
+
+    monkeypatch.setattr(wifi.asyncio, "sleep", no_sleep)
+
+
+async def test_hotspot_with_nobody_on_it_tries_home_again(monkeypatch):
+    states = iter(["padmote-hotspot", "", "MyHome"])
+
+    async def run(*args, timeout=40):
+        calls.append(args)
+        if args[:2] == ("nmcli", "-t"):
+            net = next(states)
+            state = "100 (connected)" if net else "30 (disconnected)"
+            return 0, f"GENERAL.STATE:{state}\nGENERAL.CONNECTION:{net}"
+        return 0, ""  # iw station dump: nobody connected
+
+    calls = []
+    monkeypatch.setattr(wifi, "_run", run)
+    _no_sleep(monkeypatch)
+    await wifi.fallback_step()
+    assert ("nmcli", "connection", "down", wifi.HOTSPOT) in calls
+    assert ("nmcli", "connection", "up", wifi.HOTSPOT) not in calls  # home answered
+
+
+async def test_hotspot_in_use_is_left_alone(monkeypatch):
+    run, calls = fake_run(
+        [
+            (("nmcli", "-t"), (0, "GENERAL.STATE:100 (connected)\nGENERAL.CONNECTION:padmote-hotspot")),
+            (("iw",), (0, "Station aa:bb:cc:dd:ee:ff (on wlan0)")),
+        ]
+    )
+    monkeypatch.setattr(wifi, "_run", run)
+    await wifi.fallback_step()
+    assert ("nmcli", "connection", "down", wifi.HOTSPOT) not in calls
