@@ -20,4 +20,4 @@ src = ["app", "tests"]
 select = ["E", "F", "W", "B", "I", "UP", "SIM", "ASYNC"]
 # ASYNC109/110: bluetoothctl helpers take a timeout, and capture polls the
 # controller state on purpose (it changes from evdev, not from an event).
-ignore = ["SIM105", "UP038", "ASYNC109", "ASYNC110"]
+ignore = ["SIM105", "ASYNC109", "ASYNC110"]
