@@ -35,7 +35,6 @@ class Controller:
     touchpad: object | None = None
     raw: RawState = field(default_factory=RawState)
     connected_at: float = field(default_factory=time.monotonic)
-    changed: asyncio.Event = field(default_factory=asyncio.Event)
     ff_effect: int | None = None
     _tasks: list = field(default_factory=list)
     _slots: dict = field(default_factory=dict)  # touchpad MT slot -> (x, y)
@@ -70,7 +69,7 @@ class Controller:
                 -1,
                 0,
                 ff.Trigger(0, 0),
-                ff.Replay(1000, 0),
+                ff.Replay(0, 0),  # length 0: until the Wii stops it
                 ff.EffectType(ff_rumble_effect=ff.Rumble(strong_magnitude=large * 257, weak_magnitude=small * 257)),
             )
             self.ff_effect = dev.upload_effect(effect)
@@ -202,10 +201,8 @@ class ControllerManager:
                         c.raw.keys.add(ev.code)
                     else:
                         c.raw.keys.discard(ev.code)
-                    c.changed.set()
                 elif ev.type == EV_ABS:
                     c.raw.abs[ev.code] = ev.value
-                    c.changed.set()
         except (OSError, asyncio.CancelledError):
             pass
         finally:
@@ -253,6 +250,5 @@ class ControllerManager:
                 elif ev.type == 0:
                     pts = [c._slots.get(0), c._slots.get(1)]
                     c.raw.touches = (pts[0], pts[1])
-                    c.changed.set()
         except (OSError, asyncio.CancelledError):
             pass

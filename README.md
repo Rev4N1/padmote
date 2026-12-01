@@ -123,9 +123,10 @@ The Wii side is [Fakemote](https://github.com/xerpi/fakemote), a module for
 d2x cIOS that turns USB DualShock 4s into Wii Remotes. You install it as an
 extra cIOS slot, next to the ones you have; it doesn't touch the System Menu.
 
-1. **Pick a free cIOS slot.** Your current USB loader uses 249 (and maybe 250,
-   251). Open SysCheck (from the [Open Shop Channel](https://oscwii.org/)) and look
-   for a slot between 240 and 255 that isn't installed, for example **248**.
+1. **Pick a free cIOS slot.** Don't overwrite the cIOS your loader uses: a
+   ModMii setup already has d2x in **248–251**. Open SysCheck (from the
+   [Open Shop Channel](https://oscwii.org/)) and pick a slot between 200 and 255
+   it doesn't list, for example **252**.
 2. **Get the files** on your SD card:
    - [d2x cIOS Installer](https://github.com/wiidev/d2x-cios/releases) (the Wii
      version) → `sd:/apps/d2x-cIOS-Installer-Wii/`,
@@ -145,9 +146,9 @@ extra cIOS slot, next to the ones you have; it doesn't touch the System Menu.
 4. **Install it:** run d2x cIOS Installer from the Homebrew Channel, choose
    base **58** and the free slot from step 1, and install.
 5. **Use it in USB Loader GX:** *Settings → Global Settings → Loader Settings
-   → Game IOS* = your new slot (for example 248). Optionally also
-   *Settings → Global Settings → Loader IOS* = that slot, so the controllers
-   also work in the loader's menus.
+   → Game IOS* = your new slot (for example 252), or set it per game in the
+   game's *Game Load* settings to try it on one game first. The loader's own
+   menus keep using your Wii Remote.
 6. **Plug the Pi** (inner **USB** port) into the Wii's free rear USB port.
 
 **GameCube games:** Nintendont doesn't use the cIOS, but it reads a USB
@@ -231,9 +232,8 @@ picks it up within a day.
 
 - **Multiple players need testing** on a real Wii (§6, step 4). If the Wii only
   sees the first one, the fix is on the Fakemote side.
-- **Wii Menu:** controllers work where the Fakemote cIOS runs (games and, with
-  the Loader IOS setting, USB Loader GX). The System Menu uses its own IOS;
-  Priiloader can change that, but it's left alone here.
+- **Menus:** controllers work where the Fakemote cIOS runs: in games. The Wii
+  Menu and the loader's menus run on other IOS, so use a Wii Remote there.
 - **GameCube:** player 1 only (Nintendont's USB controller support).
 - **No pointer from aiming the controller:** the Wii's pointer comes from the
   touchpad or the right stick (R1 + R3 switches mode). Motion is the
