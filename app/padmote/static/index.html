@@ -42,6 +42,12 @@
 <main>
   <h1>padmote <small id="version"></small></h1>
 
+  <section id="usb-error" class="hidden" style="border-color:var(--bad)">
+    <h2 class="bad">The USB side isn't working</h2>
+    <div class="sub" id="usb-error-text"></div>
+    <div class="sub">Check that the cable goes into the Pi's <b>USB</b> port (not PWR). If it keeps happening, open <a href="/api/logs">the log</a> and send it.</div>
+  </section>
+
   <section>
     <h2>Players</h2>
     <div id="slots"></div>
@@ -50,10 +56,11 @@
 
   <section>
     <h2>Add a controller</h2>
-    <div class="sub">Press <b>Pair</b>, then put the controller in pairing mode.
+    <div class="sub">Just put it in pairing mode: padmote finds it by itself while a player is free.
       DualSense / DualShock 4: hold <b>Create/Share + PS</b> until the light flashes quickly.
-      Xbox: hold the pair button on top. Switch Pro / 8BitDo: hold the sync button.</div>
-    <div style="margin-top:10px"><button class="primary" id="pair">Pair</button></div>
+      Xbox: hold the pair button on top. Switch Pro / 8BitDo: hold the sync button.
+      After that, its home button reconnects it.</div>
+    <div style="margin-top:10px"><button class="primary" id="pair">Search now</button></div>
     <div class="msg" id="pair-msg"></div>
     <details style="margin-top:10px"><summary class="sub">Paired controllers</summary><div id="paired"></div></details>
   </section>
@@ -77,11 +84,25 @@
     <div class="row"><div class="grow">Updates<div class="sub" id="update-info"></div></div>
       <button id="update">Update now</button></div>
     <div class="msg" id="settings-msg"></div>
+    <div class="sub" style="margin-top:8px"><a href="/api/logs">Show the log</a> (for reporting problems)</div>
+  </section>
+
+  <section>
+    <h2>Wi-Fi</h2>
+    <div class="sub" id="wifi-info">…</div>
+    <div class="sub" style="margin-top:6px">Wi-Fi is only for this page and for updates; playing doesn't need it.</div>
+    <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px">
+      <input id="wifi-ssid" list="wifi-list" placeholder="Home Wi-Fi name" autocomplete="off" style="font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg)">
+      <datalist id="wifi-list"></datalist>
+      <input id="wifi-pass" type="password" placeholder="Password" style="font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg)">
+      <div><button id="wifi-join">Join this Wi-Fi</button></div>
+    </div>
+    <div class="msg" id="wifi-msg"></div>
   </section>
 
   <section>
     <h2>On the Wii</h2>
-    <div class="sub">Classic Controller by default. <b>L1 + L3</b> switches to Wii Remote + Nunchuk, <b>R1 + R3</b> changes how the right stick or touchpad aims the pointer. HOME is L3 (or PS).</div>
+    <div class="sub">Classic Controller by default. <b>L1 + L3</b> switches to Wii Remote + Nunchuk, <b>R1 + R3</b> changes how the right stick or touchpad aims the pointer. HOME is L3 (or PS). For games that want a shake, give <b>Shake</b> a button under <i>Buttons</i> (a DualSense shakes for real).</div>
   </section>
 </main>
 
@@ -127,7 +148,7 @@ function renderPairing() {
   const p = status.pairing, btn = $("pair"), msg = $("pair-msg");
   const busy = p.status === "searching" || p.status === "pairing";
   btn.disabled = busy;
-  btn.textContent = busy ? "Searching…" : "Pair";
+  btn.textContent = busy ? "Searching…" : "Search now";
   msg.className = "msg " + ({done: "ok", failed: "bad"}[p.status] || "");
   msg.textContent = p.status === "idle" ? "" : p.message;
 }
@@ -147,6 +168,8 @@ async function refresh() {
     status = await api("/api/status");
     $("version").textContent = "v" + status.version;
     renderSlots(); renderPairing(); renderSettings();
+    $("usb-error").classList.toggle("hidden", !status.usb_error);
+    $("usb-error-text").textContent = status.usb_error || "";
   } catch (e) { $("wii-hint").textContent = "Can't reach padmote: " + e.message; }
 }
 
@@ -248,7 +271,27 @@ $("update").onclick = async () => {
 };
 document.querySelector("details").addEventListener("toggle", (e) => { if (e.target.open) loadPaired(); });
 
+async function loadWifi() {
+  try {
+    const w = await api("/api/wifi");
+    $("wifi-info").innerHTML = w.mode === "home" ? `Connected to <b>${esc(w.network)}</b>.`
+      : w.mode === "hotspot" ? `padmote's own Wi-Fi is on (<b>padmote</b>, password <b>padmote123</b>, page at <b>http://10.42.0.1</b>). Join your home Wi-Fi below to get updates.`
+      : "Not connected.";
+    $("wifi-list").innerHTML = (w.networks || []).map(n => `<option value="${esc(n.ssid)}">`).join("");
+  } catch (e) { $("wifi-info").textContent = e.message; }
+}
+$("wifi-join").onclick = async () => {
+  const ssid = $("wifi-ssid").value.trim(), password = $("wifi-pass").value;
+  if (!ssid) return;
+  try {
+    await api("/api/wifi", {ssid, password});
+    $("wifi-msg").className = "msg";
+    $("wifi-msg").textContent = `Joining ${ssid}… If your phone was on padmote's Wi-Fi it disconnects now: put the phone back on ${ssid} and open http://padmote.local. If padmote's Wi-Fi comes back instead, the password was wrong.`;
+  } catch (e) { $("wifi-msg").className = "msg bad"; $("wifi-msg").textContent = e.message; }
+};
+
 refresh();
+loadWifi();
 setInterval(() => { if (!capturing) refresh(); }, 2000);
 </script>
 </body>

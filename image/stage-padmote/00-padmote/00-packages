@@ -1,0 +1,4 @@
+bluez
+python3-evdev
+python3-aiohttp
+unattended-upgrades

@@ -76,6 +76,7 @@ class Bridge:
         self.slots = [Slot(i, n) for i, n in enumerate(nodes)]
         self.profiles: dict[str, Profile] = {}
         self.capturing: set[str] = set()  # controllers whose input goes to the remap page only
+        self.usb_error = ""  # why the USB side isn't working, shown on the page
 
     # ---- players ----------------------------------------------------
     def assign(self) -> None:

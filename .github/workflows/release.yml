@@ -1,11 +1,17 @@
-# Push a tag vX.Y.Z (matching app/padmote/__init__.py) to publish a release.
-# Every Pi installs it by itself within a day (padmote-update.timer), or at
-# once with "Update now" on its web page.
+# Push a tag vX.Y.Z (matching app/padmote/__init__.py) to publish a release:
+#
+#   padmote-X.Y.Z.img.xz     the SD card image: flash it with Raspberry Pi Imager
+#   padmote-wii-sd.zip       d2x cIOS Installer with Fakemote added, for the Wii's SD card
+#   padmote-X.Y.Z.tar.gz     the app, which installed Pis update themselves from
+#   SHA256SUMS
+#
+# "Run workflow" (manual) builds the same files as a test, without publishing.
 name: Release
 
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -14,28 +20,108 @@ jobs:
   test:
     uses: ./.github/workflows/ci.yml
 
-  release:
+  files:
     needs: test
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - name: Tag matches the app version
+      - id: v
+        name: Version
         run: |
           v=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' app/padmote/__init__.py)
-          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but app says $v"; exit 1; }
-          echo "VERSION=$v" >> "$GITHUB_ENV"
-      - name: Build
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME but app says $v"; exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: App tarball (for self-updates and install.sh)
         run: |
           mkdir -p dist
           find app -name __pycache__ -prune -exec rm -rf {} +
           tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git log -1 --format=%ct)" \
-              -czf "dist/padmote-$VERSION.tar.gz" setup.sh app systemd
-          (cd dist && sha256sum "padmote-$VERSION.tar.gz" > SHA256SUMS)
-          cat dist/SHA256SUMS
-      - name: Publish
+              -czf "dist/padmote-${{ steps.v.outputs.version }}.tar.gz" setup.sh app systemd
+      - name: Wii SD pack (latest d2x + latest Fakemote)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --title "padmote $VERSION" --generate-notes --verify-tag
+          mkdir -p wii
+          d2x=$(gh release view -R wiidev/d2x-cios --json tagName -q .tagName)
+          fm=$(gh release view -R xerpi/fakemote --json tagName -q .tagName)
+          gh release download "$d2x" -R wiidev/d2x-cios -D wii -p "$d2x.zip"
+          gh release download "$fm" -R xerpi/fakemote -D wii -p "FAKEMOTE-*.zip"
+          python3 tools/make_wii_pack.py "wii/$d2x.zip" wii/FAKEMOTE-*.zip dist/padmote-wii-sd.zip \
+              "${{ steps.v.outputs.version }}" "$fm"
+          unzip -l dist/padmote-wii-sd.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: files
+          path: dist/
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put padmote into the image stage
+        run: |
+          f=image/stage-padmote/00-padmote/files
+          mkdir -p "$f"
+          cp -R setup.sh app systemd "$f/"
+          find "$f" -name __pycache__ -prune -exec rm -rf {} +
+      - id: build
+        uses: usimd/pi-gen-action@v2
+        with:
+          image-name: padmote
+          pi-gen-version: arm64
+          release: trixie
+          stage-list: stage0 stage1 stage2 ./image/stage-padmote
+          hostname: padmote
+          # A locked account: nothing to log in to, nothing to set up. Imager's
+          # own settings (Wi-Fi, a user, SSH) still apply if you choose them.
+          username: padmote
+          password: ''
+          disable-first-boot-user-rename: 1
+          enable-ssh: 0
+          locale: en_US.UTF-8
+          keyboard-keymap: us
+          keyboard-layout: English (US)
+          timezone: Etc/UTC
+          compression: xz
+          compression-level: 6
+          increase-runner-disk-size: true
+          pi-gen-release: padmote
+      - name: Name it
+        run: |
+          v=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' app/padmote/__init__.py)
+          mkdir -p dist
+          mv "${{ steps.build.outputs.image-path }}" "dist/padmote-$v.img.xz"
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: dist/
+          compression-level: 0
+
+  publish:
+    needs: [files, image]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --title "padmote ${{ needs.files.outputs.version }}" \
+              --generate-notes --verify-tag
       - name: install.sh can fetch and verify it
+        if: github.ref_type == 'tag'
         run: PADMOTE_REPO="$GITHUB_REPOSITORY" PADMOTE_DRY_RUN=1 bash install.sh

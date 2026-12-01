@@ -24,7 +24,7 @@ log = logging.getLogger("padmote")
 async def serve(port: int) -> None:
     from aiohttp import web
 
-    from . import bt, gadget
+    from . import bt, gadget, wifi
     from .bridge import Bridge
     from .controllers import ControllerManager
     from .store import Store
@@ -32,21 +32,29 @@ async def serve(port: int) -> None:
 
     store = Store()
     pads = store.settings()["pads"]
-    functions = gadget.create(pads)
-    # The /dev/hidgN nodes appear a moment after binding.
-    for _ in range(50):
-        try:
+    # A USB problem must not take the web page down with it: the page is
+    # where it gets reported, since there's no screen and no login.
+    usb_error = ""
+    nodes: list = [None] * pads
+    try:
+        functions = gadget.create(pads)
+        for _ in range(50):  # the /dev/hidgN nodes appear a moment after binding
+            try:
+                nodes = gadget.device_nodes(functions)
+                break
+            except gadget.GadgetError:
+                await asyncio.sleep(0.1)
+        else:
             nodes = gadget.device_nodes(functions)
-            break
-        except gadget.GadgetError:
-            await asyncio.sleep(0.1)
-    else:
-        nodes = gadget.device_nodes(functions)
-    log.info("padmote %s: %d player(s) on %s", __version__, pads, ", ".join(map(str, nodes)))
+        log.info("padmote %s: %d player(s) on %s", __version__, pads, ", ".join(map(str, nodes)))
+    except (gadget.GadgetError, OSError) as e:
+        usb_error = str(e)
+        log.error("USB side not working: %s", e)
 
     bridge: Bridge | None = None
     manager = ControllerManager(on_change=lambda: bridge and bridge.assign())
     bridge = Bridge(store, manager, nodes)
+    bridge.usb_error = usb_error
     pairing = bt.Pairing()
 
     stop = asyncio.Event()
@@ -65,10 +73,16 @@ async def serve(port: int) -> None:
     await runner.setup()
     await web.TCPSite(runner, port=port).start()
 
+    # The service lives as long as these two do...
     tasks = [asyncio.ensure_future(manager.run()), asyncio.ensure_future(bridge.run())]
+    # ...these are helpers (the Wi-Fi check ends after a minute, by design).
+    helpers = [
+        asyncio.ensure_future(pairing.auto(lambda: len(manager.controllers) < len(bridge.slots))),
+        asyncio.ensure_future(wifi.fallback()),
+    ]
     stopper = asyncio.ensure_future(stop.wait())
     done, _ = await asyncio.wait([*tasks, stopper], return_when=asyncio.FIRST_COMPLETED)
-    for t in tasks:
+    for t in tasks + helpers:
         t.cancel()
     await runner.cleanup()
     for t in done:

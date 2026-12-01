@@ -2,9 +2,12 @@
 # ========================================================
 # setup.sh - Raspberry Pi Zero 2 W as a controller bridge
 # for a Wii: Bluetooth controllers in, USB DualShock 4s
-# out. Runs as root on the Pi, with the app and pi.conf
-# next to it: install.sh brings them from the latest
-# release, deploy.sh from a checkout of this repo.
+# out. Runs as root, with the app next to it, in either:
+#
+#   - the image build (GitHub Actions, pi-gen chroot):
+#     writes files only, the Pi does the rest at first boot
+#   - a running Pi (install.sh, from the latest release):
+#     also installs packages and restarts services
 #
 #   setup.sh                                   everything
 #   setup.sh system|wifi|gadget|bluetooth|app  one step
@@ -21,9 +24,19 @@ hdr()  { printf '\n== %s\n' "$*"; }
 die()  { printf '  [FAIL] %s\n' "$*"; exit 1; }
 
 [ "$(id -u)" = 0 ] || die "run as root (sudo)"
-[ -r "$DIR/pi.conf" ] || die "pi.conf not found next to $0 - run install.sh or ./deploy.sh instead"
-# shellcheck source=/dev/null  # written by install.sh or deploy.sh next to this script
-. <(tr -d '\r' < "$DIR/pi.conf")
+
+# Booted Pi, or an image being built (no systemd running there)?
+LIVE=0
+if [ -d /run/systemd/system ] && ! systemd-detect-virt --chroot --quiet 2>/dev/null; then
+    LIVE=1
+fi
+live() { [ "$LIVE" = 0 ] || "$@"; }
+
+# Optional settings from install.sh: PADS (players).
+if [ -r "$DIR/pi.conf" ]; then
+    # shellcheck source=/dev/null  # written by install.sh next to this script
+    . <(tr -d '\r' < "$DIR/pi.conf")
+fi
 : "${PADS:=1}"
 
 NEED_REBOOT=0
@@ -47,11 +60,14 @@ config_line() {
     grep -qxF "$1" "$CFG" || echo "$1" >> "$CFG"
 }
 
-# ---- system: update, then strip it down ---------------------------
+# ---- system: packages, updates, and a card that survives power cuts --
 phase_system() {
     hdr "Packages"
     export DEBIAN_FRONTEND=noninteractive
-    if apt-get -qq -o Acquire::Retries=3 update; then
+    if [ "$LIVE" = 0 ]; then
+        # The image build installs them from image/stage-padmote/00-packages.
+        python3 -c 'import evdev, aiohttp' 2>/dev/null || die "python3-evdev/python3-aiohttp missing from the image"
+    elif apt-get -qq -o Acquire::Retries=3 update; then
         apt-get -qq -o Acquire::Retries=3 -o Dpkg::Options::=--force-confdef \
             -o Dpkg::Options::=--force-confold full-upgrade \
             || warn "package upgrade failed - re-run once online"
@@ -60,7 +76,7 @@ phase_system() {
             || die "couldn't install padmote's packages - re-run once online"
         apt-get -qq autoremove || true
     else
-        command -v python3 >/dev/null && python3 -c 'import evdev, aiohttp' 2>/dev/null \
+        python3 -c 'import evdev, aiohttp' 2>/dev/null \
             || die "no internet, and padmote's packages aren't installed yet - connect the Pi to Wi-Fi first"
         warn "no internet - package updates skipped; re-run once online"
     fi
@@ -82,9 +98,10 @@ Unattended-Upgrade::Remove-Unused-Dependencies "true";
 Unattended-Upgrade::Automatic-Reboot "true";
 Unattended-Upgrade::Automatic-Reboot-Time "04:30";
 EOF
-    systemctl enable --now unattended-upgrades >/dev/null 2>&1 || true
+    systemctl enable unattended-upgrades >/dev/null 2>&1 || true
+    live systemctl start unattended-upgrades >/dev/null 2>&1 || true
     [ -e /run/reboot-required ] && NEED_REBOOT=1
-    ok "up to date; updates install themselves, rebooting at 04:30 if needed"
+    ok "updates install themselves, rebooting at 04:30 if needed"
 
     hdr "Watchdog"
     if write_if_changed /etc/systemd/system.conf.d/watchdog.conf <<'EOF'
@@ -92,7 +109,7 @@ EOF
 RuntimeWatchdogSec=14s
 RebootWatchdogSec=2min
 EOF
-    then systemctl daemon-reexec; fi
+    then live systemctl daemon-reexec; fi
     ok "a hang reboots it within 14 s"
 
     hdr "SD card"
@@ -103,12 +120,12 @@ EOF
 Storage=volatile
 RuntimeMaxUse=20M
 EOF
-    then systemctl restart systemd-journald; fi
-    systemctl disable --now man-db.timer >/dev/null 2>&1 || true
+    then live systemctl restart systemd-journald; fi
+    systemctl disable man-db.timer >/dev/null 2>&1 || true
     ok "logs in RAM, no daily man-db rebuild"
 
     hdr "Unused hardware"
-    systemctl disable --now getty@tty1.service serial-getty@ttyAMA0.service >/dev/null 2>&1 || true
+    systemctl disable getty@tty1.service serial-getty@ttyAMA0.service >/dev/null 2>&1 || true
     before=$(md5sum < "$CFG")
     sed -i -e 's/^dtoverlay=vc4-kms-v3d/#&/' \
            -e 's/^dtparam=audio=on$/dtparam=audio=off/' \
@@ -124,7 +141,7 @@ EOF
     ok "LED, display, audio, consoles off; Bluetooth on"
 }
 
-# ---- wifi: only for your phone's browser and updates ---------------
+# ---- wifi: home network, or padmote's own hotspot --------------------
 phase_wifi() {
     hdr "Wi-Fi"
     # Power saving adds up to ~100 ms of latency; a dropped Wi-Fi is
@@ -134,8 +151,41 @@ phase_wifi() {
 wifi.powersave = 2
 connection.autoconnect-retries = 0
 EOF
-    then nmcli general reload conf >/dev/null 2>&1 || true; fi
-    ok "on, power saving off, reconnects forever"
+    then live nmcli general reload conf >/dev/null 2>&1 || true; fi
+    # The hotspot the app opens when no home network answers (app/padmote/wifi.py).
+    # Never started by NetworkManager itself: autoconnect=false.
+    local f=/etc/NetworkManager/system-connections/padmote-hotspot.nmconnection
+    if write_if_changed "$f" <<'EOF'
+# Written by padmote's setup.sh.
+[connection]
+id=padmote-hotspot
+type=wifi
+interface-name=wlan0
+autoconnect=false
+
+[wifi]
+mode=ap
+ssid=padmote
+band=bg
+channel=6
+
+[wifi-security]
+key-mgmt=wpa-psk
+psk=padmote123
+
+[ipv4]
+method=shared
+address1=10.42.0.1/24
+
+[ipv6]
+method=ignore
+EOF
+    then
+        chmod 600 "$f"
+        live nmcli connection reload >/dev/null 2>&1 || true
+    fi
+    chmod 600 "$f"
+    ok "home Wi-Fi if set, else its own: padmote / padmote123, page at http://10.42.0.1"
 }
 
 # ---- gadget: the Pi's USB port becomes DualShock 4 controllers -----
@@ -155,23 +205,24 @@ EOF
     # the same port: switch it off if Imager or an older setup enabled it.
     local u
     for u in $(systemctl list-unit-files --no-legend 'rpi-usb-gadget*' 2>/dev/null | awk '{print $1}'); do
-        systemctl disable "$u" >/dev/null 2>&1 && NEED_REBOOT=1 || true
+        if systemctl is-enabled --quiet "$u" 2>/dev/null; then
+            systemctl disable "$u" >/dev/null 2>&1 && NEED_REBOOT=1 || true
+        fi
     done
     if grep -q 'modules-load=dwc2,g_' /boot/firmware/cmdline.txt 2>/dev/null; then
         sed -i 's/ *modules-load=dwc2,g_[a-z_]*//' /boot/firmware/cmdline.txt
         NEED_REBOOT=1
     fi
-    ok "inner USB port = $PADS DualShock 4 controller(s) for the Wii"
+    ok "USB port = DualShock 4 controller(s) for the Wii"
 }
 
 # ---- bluetooth: where the controllers connect ----------------------
 phase_bluetooth() {
     hdr "Bluetooth"
-    systemctl enable --now bluetooth.service >/dev/null 2>&1 \
-        || die "bluetooth.service didn't start (journalctl -u bluetooth)"
+    systemctl enable bluetooth.service >/dev/null 2>&1 || die "can't enable bluetooth.service"
     # Controllers reconnect quickly on their own; re-pairing a controller
     # that forgot the Pi just works.
-    changed=0
+    local changed=0 kv key
     for kv in "FastConnectable = true" "JustWorksRepairing = always" "AutoEnable = true"; do
         key=${kv%% =*}
         if grep -qE "^#?\s*$key\s*=" /etc/bluetooth/main.conf; then
@@ -179,25 +230,30 @@ phase_bluetooth() {
                 sed -i -E "s|^#?\s*$key\s*=.*|$kv|" /etc/bluetooth/main.conf; changed=1; }
         fi
     done
-    [ "$changed" = 0 ] || systemctl restart bluetooth.service
-    rfkill unblock bluetooth 2>/dev/null || true
+    if [ "$LIVE" = 1 ]; then
+        rfkill unblock bluetooth 2>/dev/null || true
+        if [ "$changed" = 1 ]; then systemctl restart bluetooth.service; else systemctl start bluetooth.service; fi \
+            || die "bluetooth.service didn't start (journalctl -u bluetooth)"
+    fi
     ok "on, reconnects controllers automatically"
 }
 
 # ---- app: the bridge, its web page and its updater -----------------
 phase_app() {
     hdr "padmote"
-    [ -d "$DIR/app/padmote" ] || die "app/ not found next to $0 - run this through ./deploy.sh"
+    [ -d "$DIR/app/padmote" ] || die "app/ not found next to $0 - use install.sh"
     version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$DIR/app/padmote/__init__.py")
     [ -n "$version" ] || die "can't read the app version"
     rel="$APP_ROOT/releases/$version"
     rm -rf "$rel.new"
     mkdir -p "$rel.new"
     cp -R "$DIR/app" "$DIR/systemd" "$rel.new/"
+    find "$rel.new" -name __pycache__ -type d -prune -exec rm -rf {} +
     rm -rf "$rel"
     mv "$rel.new" "$rel"
     ln -sfn "$rel" "$APP_ROOT/current.new" && mv -T "$APP_ROOT/current.new" "$APP_ROOT/current"
     # Keep the newest three releases for rollback.
+    # shellcheck disable=SC2012  # release dir names are plain version numbers
     ls -1dt "$APP_ROOT"/releases/*/ 2>/dev/null | tail -n +4 | xargs -r rm -rf
 
     mkdir -p "$STATE"
@@ -218,14 +274,16 @@ EOF
     for u in padmote.service padmote-update.service padmote-update.timer; do
         install -m 644 "$APP_ROOT/current/systemd/$u" "/etc/systemd/system/$u"
     done
-    systemctl daemon-reload
     systemctl enable padmote.service padmote-update.timer >/dev/null 2>&1 \
         || die "couldn't enable padmote at boot"
-    if [ "$NEED_REBOOT" = 0 ]; then
-        systemctl restart padmote.service padmote-update.timer \
-            || die "padmote didn't start (journalctl -u padmote)"
+    if [ "$LIVE" = 1 ]; then
+        systemctl daemon-reload
+        if [ "$NEED_REBOOT" = 0 ]; then
+            systemctl restart padmote.service padmote-update.timer \
+                || die "padmote didn't start (journalctl -u padmote)"
+        fi
     fi
-    ok "padmote $version: http://$PI_NAME.local, updates itself daily"
+    ok "padmote $version: http://$(hostname).local, updates itself daily"
 }
 
 # ---- main ----------------------------------------------------------
@@ -245,7 +303,9 @@ case "${1:-all}" in
     *) die "usage: setup.sh [system|wifi|gadget|bluetooth|app|all]" ;;
 esac
 
-if [ "$NEED_REBOOT" = 1 ]; then
+if [ "$LIVE" = 0 ]; then
+    hdr "Done (image build: the Pi finishes setting up at first boot)"
+elif [ "$NEED_REBOOT" = 1 ]; then
     hdr "Done - rebooting in 5 s to apply changes"
     systemd-run --quiet --collect --on-active=5 --unit=padmote-reboot systemctl reboot
 else

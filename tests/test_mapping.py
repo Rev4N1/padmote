@@ -95,6 +95,18 @@ def test_macros_press_combinations():
     assert to_pad(raw, p).buttons == {"r1", "r3"}
 
 
+def test_shake_swings_the_accelerometer():
+    p = Profile({"key:1": "shake"}, {})
+    raw = RawState(keys={1}, accel=(0.0, 1.0, 0.0))
+    a = to_pad(raw, p, now=0.0).accel
+    b = to_pad(raw, p, now=1 / 16).accel
+    assert {a[1], b[1]} == {3.0, -1.0}
+    assert to_pad(raw, p, now=0.0).buttons == set()
+    raw.keys = set()
+    assert to_pad(raw, p, now=0.0).accel == (0.0, 1.0, 0.0)  # released: real motion again
+    assert "shake" in m.TARGETS
+
+
 def test_bind_button_replaces_old_binding():
     p = default_profile(DS5_ABS, DS5_KEYS)
     p.bind_button(f"key:{m.BTN_EAST}", "cross")  # circle now does B

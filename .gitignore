@@ -1,6 +1,6 @@
-padmote.conf
 __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
 dist/
+image/stage-padmote/00-padmote/files/

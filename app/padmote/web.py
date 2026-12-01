@@ -1,8 +1,8 @@
 """The web page you open on your phone: players, pairing, remapping, updates.
 
-Plain JSON over HTTP on port 80, for your home network only (there is no
-login, the same as a console's own settings: anyone holding a controller
-can change them).
+Plain JSON over HTTP on port 80, on your home Wi-Fi or padmote's own
+hotspot (there is no login, the same as a console's own settings: anyone
+holding a controller can change them).
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import __version__, bt
+from . import __version__, bt, wifi
 from .bridge import Bridge
 from .mapping import AXES, MACROS, TARGETS, WII_LABELS, Profile, capture_axis, capture_button, input_label
 
@@ -38,6 +38,7 @@ def _json_error(status: int, message: str) -> web.Response:
 def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> web.Application:
     app = web.Application(client_max_size=64 * 1024)
     routes = web.RouteTableDef()
+    background: set[asyncio.Task] = set()  # keep fire-and-forget tasks alive
 
     def controller(cid: str):
         c = bridge.manager.controllers.get(cid)
@@ -68,8 +69,51 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
                 "controllers": [dict(c.info(), slot=bridge.slot_of(c.id)) for c in ctrls.values()],
                 "pairing": pairing.info(),
                 "update": upd,
+                "usb_error": bridge.usb_error,
             }
         )
+
+    @routes.get("/api/wifi")
+    async def wifi_status(_):
+        st, nets = await asyncio.gather(wifi.status(), wifi.networks())
+        return web.json_response(dict(st, networks=nets))
+
+    @routes.post("/api/wifi")
+    async def wifi_join(req):
+        data = await req.json()
+        ssid, password = str(data.get("ssid", "")).strip(), str(data.get("password", ""))
+        if not ssid or len(ssid) > 32 or len(password) > 63:
+            return _json_error(400, "enter the network name (and its password)")
+
+        # Joining drops the hotspot the phone may be on, so answer first.
+        async def later():
+            await asyncio.sleep(1)
+            await wifi.join(ssid, password)
+
+        task = asyncio.ensure_future(later())
+        background.add(task)
+        task.add_done_callback(background.discard)
+        return web.json_response({"ok": True})
+
+    @routes.get("/api/logs")
+    async def logs(_):
+        proc = await asyncio.create_subprocess_exec(
+            "journalctl",
+            "-u",
+            "padmote",
+            "-u",
+            "padmote-update",
+            "-b",
+            "-n",
+            "300",
+            "--no-pager",
+            "-o",
+            "short",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        out, _ = await proc.communicate()
+        return web.Response(text=out.decode(errors="replace"), content_type="text/plain")
 
     @routes.post("/api/swap")
     async def swap(req):

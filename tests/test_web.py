@@ -119,6 +119,32 @@ async def test_pair_and_swap(aiohttp_client, tmp_path):
     assert (await client.post("/api/swap", json={"a": 0, "b": 9})).status == 400
 
 
+async def test_usb_error_reported(aiohttp_client, tmp_path):
+    app, bridge, *_ = make(tmp_path)
+    bridge.usb_error = "no USB device controller"
+    client = await aiohttp_client(app)
+    assert (await (await client.get("/api/status")).json())["usb_error"] == "no USB device controller"
+
+
+async def test_wifi_join_answers_first(aiohttp_client, tmp_path, monkeypatch):
+    from padmote import wifi
+
+    joined = []
+
+    async def fake_join(ssid, password):
+        joined.append((ssid, password))
+        return True, "ok"
+
+    monkeypatch.setattr(wifi, "join", fake_join)
+    app, *_ = make(tmp_path)
+    client = await aiohttp_client(app)
+    assert (await client.post("/api/wifi", json={"ssid": ""})).status == 400
+    r = await client.post("/api/wifi", json={"ssid": "Home", "password": "secret123"})
+    assert r.status == 200 and joined == []  # not yet: the reply goes out first
+    await asyncio.sleep(1.2)
+    assert joined == [("Home", "secret123")]
+
+
 async def test_index_served(aiohttp_client, tmp_path):
     app, *_ = make(tmp_path)
     client = await aiohttp_client(app)

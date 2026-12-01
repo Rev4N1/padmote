@@ -3,7 +3,8 @@ bluetoothctl (part of BlueZ, already on Raspberry Pi OS).
 
 Pairing is "Just Works": no PIN. Put the controller in pairing mode (DS5:
 hold Create + PS until the light bar flashes quickly), and the Pi pairs,
-trusts and connects the first gamepad it finds. Trusted controllers then
+trusts and connects the first gamepad it finds. It looks by itself whenever
+a player is free, so the web page is optional. Trusted controllers then
 reconnect on their own when you press their home button.
 """
 
@@ -15,9 +16,11 @@ import re
 
 log = logging.getLogger(__name__)
 
-PAIR_TIMEOUT = 60
+PAIR_TIMEOUT = 60  # "Pair" on the web page
+AUTO_SCAN = 12  # automatic pairing: look this long...
+AUTO_PAUSE = 8  # ...then rest this long, so connected controllers keep a quiet radio
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\x01|\x02")
-_NEW_DEVICE = re.compile(r"\[NEW\] Device ([0-9A-F:]{17}) (.*)")
+_SEEN_DEVICE = re.compile(r"\[(?:NEW|CHG)\] Device ([0-9A-F:]{17})")
 _MAC = re.compile(r"^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
 
 
@@ -71,16 +74,30 @@ class Pairing:
         self.status = "idle"  # idle | searching | pairing | done | failed
         self.message = ""
 
-    def start(self) -> None:
-        if self.task and not self.task.done():
+    def start(self, timeout: float = PAIR_TIMEOUT, auto: bool = False) -> None:
+        if self.busy():
             return
-        self.status, self.message = "searching", "Put the controller in pairing mode"
-        self.task = asyncio.ensure_future(self._run())
+        self.status = "searching"
+        self.message = "Looking for a controller in pairing mode…" if auto else "Put the controller in pairing mode"
+        self.task = asyncio.ensure_future(self._run(timeout, auto))
+
+    def busy(self) -> bool:
+        return self.task is not None and not self.task.done()
 
     def info(self) -> dict:
         return {"status": self.status, "message": self.message}
 
-    async def _run(self) -> None:
+    async def auto(self, want_more) -> None:
+        """Pair without the web page: while fewer controllers are connected
+        than there are players, look for one in pairing mode every so often.
+        Holding PS + Create on a DualSense is then all it takes."""
+        while True:
+            if want_more() and not self.busy():
+                self.start(timeout=AUTO_SCAN, auto=True)
+                await self.task
+            await asyncio.sleep(AUTO_PAUSE)
+
+    async def _run(self, timeout: float, auto: bool) -> None:
         proc = await asyncio.create_subprocess_exec(
             "bluetoothctl",
             stdin=asyncio.subprocess.PIPE,
@@ -97,7 +114,7 @@ class Pairing:
                 await send(cmd)
             seen: set[str] = set()
             loop = asyncio.get_running_loop()
-            deadline = loop.time() + PAIR_TIMEOUT
+            deadline = loop.time() + timeout
             while loop.time() < deadline:
                 try:
                     line = await asyncio.wait_for(proc.stdout.readline(), deadline - loop.time())
@@ -105,13 +122,18 @@ class Pairing:
                     break
                 if not line:
                     break
-                m = _NEW_DEVICE.search(_ANSI.sub("", line.decode(errors="replace")))
+                # New devices, and known ones seen again (a controller that was
+                # found before but not paired only shows up as a change).
+                m = _SEEN_DEVICE.search(_ANSI.sub("", line.decode(errors="replace")))
                 if not m or m.group(1) in seen:
                     continue
-                mac, name = m.group(1), m.group(2).strip()
+                mac = m.group(1)
                 seen.add(mac)
-                if not await is_gamepad(mac):
+                info = await _ctl("info", mac)
+                if "Paired: yes" in info or not await is_gamepad(mac):
                     continue
+                nm = re.search(r"Name: (.*)", info)
+                name = nm.group(1).strip() if nm else mac
                 self.status, self.message = "pairing", f"Pairing {name}…"
                 await send("scan off")
                 ok = await self._pair(mac)
@@ -120,7 +142,10 @@ class Pairing:
                 else:
                     self.status, self.message = "failed", f"{name} didn't pair - put it in pairing mode again and retry"
                 return
-            self.status, self.message = "failed", "No controller found in pairing mode"
+            if auto:  # nothing in pairing mode right now: not an error
+                self.status, self.message = "idle", ""
+            else:
+                self.status, self.message = "failed", "No controller found in pairing mode"
         except Exception as e:  # report, don't crash the service
             log.exception("pairing failed")
             self.status, self.message = "failed", f"Pairing error: {e}"

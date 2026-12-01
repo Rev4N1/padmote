@@ -14,6 +14,7 @@ controller model (vendor:product), so every DS5 shares one remap.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 
 from .ds4 import BUTTONS, PadState
@@ -33,7 +34,10 @@ MACROS = {
     "switch_extension": ("l1", "l3"),  # Fakemote: Classic Controller <-> Nunchuk
     "pointer_mode": ("r1", "r3"),  # Fakemote: how the right stick/touchpad aims
 }
-TARGETS = BUTTONS + tuple(MACROS)
+# Shake: while held, the accelerometer swings hard, for games that want a
+# shake (Mario Galaxy spin, NSMBW, Kirby...) on controllers without motion.
+SHAKE = "shake"
+TARGETS = BUTTONS + tuple(MACROS) + (SHAKE,)
 AXES = ("lx", "ly", "rx", "ry", "l2", "r2")
 
 # What each DS4 button becomes on the Wii, with Fakemote's mapping.
@@ -59,6 +63,7 @@ WII_LABELS = {
     "home": "HOME",
     "switch_extension": "Classic ⇄ Nunchuk",
     "pointer_mode": "Pointer mode",
+    "shake": "Shake",
     "lx": "Left stick →",
     "ly": "Left stick ↓",
     "rx": "Right stick →",
@@ -246,13 +251,16 @@ def default_profile(absinfo: dict[int, AbsInfo], keys: set[int]) -> Profile:
     return profile
 
 
-def to_pad(raw: RawState, profile: Profile) -> PadState:
+def to_pad(raw: RawState, profile: Profile, now: float | None = None) -> PadState:
     pad = PadState()
     pressed = raw.active_inputs()
+    shaking = False
     for input_id, target in profile.buttons.items():
         if input_id in pressed:
             if target in MACROS:
                 pad.buttons.update(MACROS[target])
+            elif target == SHAKE:
+                shaking = True
             else:
                 pad.buttons.add(target)
 
@@ -284,6 +292,10 @@ def to_pad(raw: RawState, profile: Profile) -> PadState:
             pad.r2_analog = analog
     if raw.accel is not None:
         pad.accel = raw.accel
+    if shaking:
+        # +3 g / -1 g, eight times a second: reads as a firm shake.
+        up = int((time.monotonic() if now is None else now) * 16) % 2 == 0
+        pad.accel = (0.0, 3.0 if up else -1.0, 0.0)
     pad.touches = raw.touches
     return pad
 
