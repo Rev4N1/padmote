@@ -46,6 +46,7 @@ async def serve(port: int) -> None:
                 await asyncio.sleep(0.1)
         else:
             nodes = gadget.device_nodes(functions)
+        nodes = gadget.player_order(nodes)
         log.info("padmote %s: %d player(s) on %s", __version__, pads, ", ".join(map(str, nodes)))
     except (gadget.GadgetError, OSError) as e:
         usb_error = str(e)

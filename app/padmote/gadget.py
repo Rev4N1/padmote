@@ -119,6 +119,16 @@ def remove(configfs: Path = Path("/sys/kernel/config")) -> None:
     g.rmdir()
 
 
+def player_order(nodes: list) -> list:
+    """Which /dev/hidgN each player writes to: player 1 first.
+
+    The Wii takes the gadget's interfaces newest first: with 2 players, both
+    Fakemote (Wii Remote 1) and Nintendont (its one USB controller) use the
+    second interface. Seen on hardware (Boom Blox, Melee). So player 1 goes
+    on the last interface, player 2 on the one before, and so on."""
+    return list(reversed(nodes))
+
+
 def device_nodes(functions: list[Path], dev: Path = Path("/dev")) -> list[Path]:
     """/dev/hidgN for each function, matched by device number, not by guess."""
     by_rdev = {}

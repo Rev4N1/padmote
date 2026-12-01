@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from padmote import ds4, gadget
@@ -32,3 +34,9 @@ def test_create_without_udc_explains(tmp_path):
 def test_player_count_is_checked(tmp_path):
     with pytest.raises(gadget.GadgetError):
         gadget.create(5, configfs=tmp_path, sys_class_udc=tmp_path, bind=False)
+
+
+def test_player_one_is_on_the_interface_the_wii_reads_first():
+    nodes = [Path("/dev/hidg0"), Path("/dev/hidg1")]
+    assert gadget.player_order(nodes) == [Path("/dev/hidg1"), Path("/dev/hidg0")]
+    assert gadget.player_order([Path("/dev/hidg0")]) == [Path("/dev/hidg0")]
