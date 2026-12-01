@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # 3.11 = Raspberry Pi OS Bookworm, 3.13 = Trixie (what the README installs).
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install pytest pytest-aiohttp aiohttp ruff
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest -q
+      # Every module must import with the Pi's own packages (evdev is
+      # Linux-only, so it's installed here instead of mocked).
+      - run: |
+          pip install evdev
+          PYTHONPATH=app python -c "import padmote.__main__, padmote.controllers, padmote.web, padmote.bt, padmote.update; print('imports ok')"
+          PYTHONPATH=app python -m padmote version
+
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck --severity=warning deploy.sh setup.sh
+      - run: bash -n deploy.sh && bash -n setup.sh
+      - name: systemd units are complete
+        run: |
+          for u in systemd/*; do
+            grep -q '^\[Unit\]' "$u" || { echo "$u has no [Unit]"; exit 1; }
+          done
+          grep -q '^\[Install\]' systemd/padmote.service
+          grep -q '^\[Install\]' systemd/padmote-update.timer

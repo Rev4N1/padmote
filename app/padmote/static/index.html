@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>padmote</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --fg:#1b1d21; --muted:#6b7280; --accent:#2563eb; --ok:#16a34a; --warn:#d97706; --bad:#dc2626; --line:#e5e7eb; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111317; --card:#1b1e24; --fg:#eceef2; --muted:#9aa1ad; --line:#2a2e36; --accent:#60a5fa; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width:640px; margin:0 auto; padding:16px; }
+  h1 { font-size:1.4rem; margin:4px 0 16px; display:flex; justify-content:space-between; align-items:baseline; }
+  h1 small { font-size:.8rem; color:var(--muted); font-weight:normal; }
+  h2 { font-size:1rem; margin:0 0 10px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:14px; }
+  .row { display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--line); }
+  .row:first-of-type { border-top:0; }
+  .grow { flex:1; min-width:0; }
+  .name { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sub { color:var(--muted); font-size:.85rem; }
+  .dot { width:12px; height:12px; border-radius:50%; flex:none; }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:10px; padding:8px 12px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  .msg { margin-top:8px; font-size:.9rem; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+  .binds .row { padding:6px 0; }
+  .kbd { font-family:ui-monospace, monospace; font-size:.8rem; color:var(--muted); }
+  .capturing { outline:2px solid var(--accent); border-radius:8px; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:99px; border:1px solid var(--line); font-size:.75rem; margin:2px; }
+  .pill.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .sticks { display:flex; gap:16px; margin:8px 0; }
+  .stick { width:64px; height:64px; border:1px solid var(--line); border-radius:50%; position:relative; }
+  .stick i { position:absolute; width:12px; height:12px; border-radius:50%; background:var(--accent); transform:translate(-50%,-50%); }
+  select { font:inherit; padding:6px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>padmote <small id="version"></small></h1>
+
+  <section>
+    <h2>Players</h2>
+    <div id="slots"></div>
+    <div class="sub" id="wii-hint"></div>
+  </section>
+
+  <section>
+    <h2>Add a controller</h2>
+    <div class="sub">Press <b>Pair</b>, then put the controller in pairing mode.
+      DualSense / DualShock 4: hold <b>Create/Share + PS</b> until the light flashes quickly.
+      Xbox: hold the pair button on top. Switch Pro / 8BitDo: hold the sync button.</div>
+    <div style="margin-top:10px"><button class="primary" id="pair">Pair</button></div>
+    <div class="msg" id="pair-msg"></div>
+    <details style="margin-top:10px"><summary class="sub">Paired controllers</summary><div id="paired"></div></details>
+  </section>
+
+  <section id="remap" class="hidden">
+    <h2>Buttons: <span id="remap-name"></span></h2>
+    <div class="sub">Tap a Wii button, then press what you want on the controller. Changes apply to every controller of this model.</div>
+    <div class="sticks"><div class="stick"><i id="ls"></i></div><div class="stick"><i id="rs"></i></div><div class="grow" id="live-buttons"></div></div>
+    <div class="binds" id="binds"></div>
+    <div style="margin-top:10px;display:flex;gap:8px">
+      <button id="remap-close">Done</button>
+      <button id="remap-reset">Back to default</button>
+    </div>
+    <div class="msg" id="remap-msg"></div>
+  </section>
+
+  <section>
+    <h2>Settings</h2>
+    <div class="row"><div class="grow">Players the Wii sees<div class="sub">Changing this restarts padmote for a few seconds.</div></div>
+      <select id="pads"><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
+    <div class="row"><div class="grow">Updates<div class="sub" id="update-info"></div></div>
+      <button id="update">Update now</button></div>
+    <div class="msg" id="settings-msg"></div>
+  </section>
+
+  <section>
+    <h2>On the Wii</h2>
+    <div class="sub">Classic Controller by default. <b>L1 + L3</b> switches to Wii Remote + Nunchuk, <b>R1 + R3</b> changes how the right stick or touchpad aims the pointer. HOME is L3 (or PS).</div>
+  </section>
+</main>
+
+<script>
+const COLOURS = ["#2563eb", "#dc2626", "#16a34a", "#db2777"];
+const $ = (id) => document.getElementById(id);
+let status = null, remap = null, liveTimer = null, capturing = false;
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) };
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+function renderSlots() {
+  const el = $("slots");
+  el.innerHTML = "";
+  status.slots.forEach((s, i) => {
+    const c = s.controller;
+    const row = document.createElement("div");
+    row.className = "row";
+    row.innerHTML = `<span class="dot" style="background:${COLOURS[i]}"></span>
+      <div class="grow"><div class="name">Player ${i + 1}: ${c ? esc(c.name) : "<span class='sub'>empty</span>"}</div>
+      <div class="sub">${c ? esc(c.model) + (c.motion ? " · motion" : "") + (c.touchpad ? " · touchpad" : "") : "Pair or turn on a controller"}</div></div>`;
+    if (c) {
+      const b = document.createElement("button"); b.textContent = "Buttons"; b.onclick = () => openRemap(c.id); row.appendChild(b);
+    }
+    if (i > 0) {
+      const up = document.createElement("button"); up.textContent = "↑"; up.title = "Swap with player " + i;
+      up.onclick = () => api("/api/swap", {a: i - 1, b: i}).then(refresh); row.appendChild(up);
+    }
+    el.appendChild(row);
+  });
+  const reading = status.slots.some(s => s.wii_reading);
+  $("wii-hint").innerHTML = reading ? "<span class='ok'>The Wii is reading the controllers.</span>"
+    : "The Wii isn't reading the controllers right now (off, or not running the Fakemote cIOS).";
+}
+
+function renderPairing() {
+  const p = status.pairing, btn = $("pair"), msg = $("pair-msg");
+  const busy = p.status === "searching" || p.status === "pairing";
+  btn.disabled = busy;
+  btn.textContent = busy ? "Searching…" : "Pair";
+  msg.className = "msg " + ({done: "ok", failed: "bad"}[p.status] || "");
+  msg.textContent = p.status === "idle" ? "" : p.message;
+}
+
+function renderSettings() {
+  if (document.activeElement !== $("pads")) $("pads").value = String(status.pads);
+  const u = status.update || {};
+  let t = "Checks GitHub every day.";
+  if (u.update_available) t = `Version ${u.latest} is available.`;
+  else if (u.latest) t = `Up to date (latest ${u.latest}).`;
+  if (u.fakemote_latest) t += ` Fakemote (Wii side): latest ${u.fakemote_latest} — update it on the Wii if yours is older.`;
+  $("update-info").textContent = t;
+}
+
+async function refresh() {
+  try {
+    status = await api("/api/status");
+    $("version").textContent = "v" + status.version;
+    renderSlots(); renderPairing(); renderSettings();
+  } catch (e) { $("wii-hint").textContent = "Can't reach padmote: " + e.message; }
+}
+
+async function loadPaired() {
+  const el = $("paired");
+  try {
+    const d = await api("/api/bluetooth");
+    el.innerHTML = d.devices.length ? "" : "<div class='sub'>None yet.</div>";
+    d.devices.forEach(dev => {
+      const row = document.createElement("div"); row.className = "row";
+      row.innerHTML = `<div class="grow"><div class="name">${esc(dev.name)}</div><div class="sub">${esc(dev.mac)} · ${dev.connected ? "connected" : "not connected"}</div></div>`;
+      const b = document.createElement("button"); b.textContent = "Forget";
+      b.onclick = async () => { if (confirm("Forget " + dev.name + "? You'll need to pair it again.")) { await api("/api/bluetooth/forget", {mac: dev.mac}); loadPaired(); } };
+      row.appendChild(b); el.appendChild(row);
+    });
+  } catch (e) { el.textContent = e.message; }
+}
+
+function describe(profile, id, isAxis) {
+  if (isAxis) {
+    const a = profile.axes[id];
+    const btn = Object.entries(profile.buttons).find(([, t]) => t === id);
+    if (a) return `axis ${a.code}${a.invert ? " (inverted)" : ""}`;
+    if (btn) return btn[0];
+    return "—";
+  }
+  const found = Object.entries(profile.buttons).filter(([, t]) => t === id).map(([i]) => i);
+  return found.length ? found.join(", ") : "—";
+}
+
+function renderRemap() {
+  const el = $("binds"); el.innerHTML = "";
+  const p = remap.profile;
+  const rows = [
+    ...remap.targets.filter(t => !["l2", "r2"].includes(t.id)).map(t => ({...t, axis: false})),
+    {id: "l2", label: "ZL (trigger)", axis: true}, {id: "r2", label: "ZR (trigger)", axis: true},
+    ...remap.axes.filter(a => !["l2", "r2"].includes(a.id)).map(a => ({...a, axis: true})),
+  ];
+  rows.forEach(t => {
+    const row = document.createElement("div"); row.className = "row";
+    const ask = {lx: "Move the left stick right", ly: "Move the left stick down",
+                 rx: "Move the right stick right", ry: "Move the right stick down",
+                 l2: "Press the left trigger", r2: "Press the right trigger"}[t.id] || "Press the button";
+    row.innerHTML = `<div class="grow"><div>${esc(t.label)}</div><div class="kbd">${esc(describe(p, t.id, t.axis))}</div></div>`;
+    const b = document.createElement("button"); b.textContent = "Set";
+    b.onclick = () => capture(t, row, ask);
+    const x = document.createElement("button"); x.textContent = "✕"; x.title = "Clear";
+    x.onclick = async () => { const d = await api(`/api/profile/${encodeURIComponent(remap.cid)}/unbind`, {target: t.id}); remap.profile = d.profile; renderRemap(); };
+    row.append(b, x); el.appendChild(row);
+  });
+}
+
+async function capture(t, row, ask) {
+  if (capturing) return;
+  capturing = true; row.classList.add("capturing");
+  const msg = $("remap-msg"); msg.className = "msg"; msg.textContent = `${ask} on the controller for ${t.label}…`;
+  try {
+    const d = await api(`/api/profile/${encodeURIComponent(remap.cid)}/capture`, {target: t.id});
+    remap.profile = d.profile; msg.className = "msg ok"; msg.textContent = `${t.label} = ${d.input}`;
+  } catch (e) { msg.className = "msg bad"; msg.textContent = e.message === "nothing pressed" ? "Nothing pressed - try again." : e.message; }
+  capturing = false; row.classList.remove("capturing"); renderRemap();
+}
+
+async function openRemap(cid) {
+  const d = await api(`/api/profile/${encodeURIComponent(cid)}`);
+  remap = {cid, ...d};
+  $("remap-name").textContent = d.name;
+  $("remap").classList.remove("hidden");
+  renderRemap();
+  $("remap").scrollIntoView({behavior: "smooth"});
+  clearInterval(liveTimer);
+  liveTimer = setInterval(async () => {
+    if (!remap) return;
+    try {
+      const l = await api(`/api/live/${encodeURIComponent(cid)}`);
+      const pos = (x, y) => `left:${x / 255 * 100}%;top:${y / 255 * 100}%`;
+      $("ls").style.cssText = pos(l.lx, l.ly); $("rs").style.cssText = pos(l.rx, l.ry);
+      $("live-buttons").innerHTML = l.buttons.map(b => `<span class="pill on">${esc(b)}</span>`).join("") || "<span class='sub'>Press buttons to test</span>";
+    } catch { closeRemap(); }
+  }, 100);
+}
+function closeRemap() { remap = null; clearInterval(liveTimer); $("remap").classList.add("hidden"); $("remap-msg").textContent = ""; }
+
+$("remap-close").onclick = closeRemap;
+$("remap-reset").onclick = async () => {
+  if (!confirm("Reset this controller model to the default buttons?")) return;
+  await api(`/api/profile/${encodeURIComponent(remap.cid)}/reset`, {});
+  openRemap(remap.cid);
+};
+$("pair").onclick = async () => { await api("/api/pair", {}); refresh(); };
+$("pads").onchange = async (e) => {
+  const n = Number(e.target.value);
+  if (!confirm(`Switch to ${n} player(s)? padmote restarts for a few seconds.`)) { e.target.value = status.pads; return; }
+  await api("/api/settings", {pads: n});
+  $("settings-msg").textContent = "Restarting…";
+  setTimeout(() => { $("settings-msg").textContent = ""; refresh(); }, 6000);
+};
+$("update").onclick = async () => {
+  await api("/api/update", {});
+  $("settings-msg").textContent = "Checking GitHub… if there's a new version, padmote restarts with it in a minute.";
+};
+document.querySelector("details").addEventListener("toggle", (e) => { if (e.target.open) loadPaired(); });
+
+refresh();
+setInterval(() => { if (!capturing) refresh(); }, 2000);
+</script>
+</body>
+</html>

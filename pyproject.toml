@@ -1,0 +1,23 @@
+# Tooling only: padmote isn't installed with pip. On the Pi it runs from
+# /opt/padmote/current/app with Debian's python3-evdev and python3-aiohttp.
+[project]
+name = "padmote"
+requires-python = ">=3.11"
+dynamic = ["version"]
+
+[tool.pytest.ini_options]
+pythonpath = ["app"]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP", "SIM", "ASYNC"]
+# ASYNC109/110: bluetoothctl helpers take a timeout, and capture polls the
+# controller state on purpose (it changes from evdev, not from an event).
+ignore = ["SIM105", "UP038", "ASYNC109", "ASYNC110"]

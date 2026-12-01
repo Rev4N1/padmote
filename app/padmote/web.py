@@ -1,0 +1,207 @@
+"""The web page you open on your phone: players, pairing, remapping, updates.
+
+Plain JSON over HTTP on port 80, for your home network only (there is no
+login, the same as a console's own settings: anyone holding a controller
+can change them).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from pathlib import Path
+
+from aiohttp import web
+
+from . import __version__, bt
+from .bridge import Bridge
+from .mapping import AXES, MACROS, TARGETS, WII_LABELS, Profile, capture_axis, capture_button
+
+log = logging.getLogger(__name__)
+STATIC = Path(__file__).parent / "static"
+CAPTURE_TIMEOUT = 10.0
+
+
+def _json_error(status: int, message: str) -> web.Response:
+    return web.json_response({"error": message}, status=status)
+
+
+def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> web.Application:
+    app = web.Application(client_max_size=64 * 1024)
+    routes = web.RouteTableDef()
+
+    def controller(cid: str):
+        c = bridge.manager.controllers.get(cid)
+        if c is None:
+            raise web.HTTPNotFound(text="controller not connected")
+        return c
+
+    @routes.get("/")
+    async def index(_):
+        return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+    @routes.get("/api/status")
+    async def status(_):
+        ctrls = bridge.manager.controllers
+        slots = []
+        for s in bridge.slots:
+            c = ctrls.get(s.controller_id) if s.controller_id else None
+            slots.append({"index": s.index, "controller": c.info() if c else None, "wii_reading": s.host_reading})
+        try:
+            upd = json.loads((state_dir / "update.json").read_text())
+        except (OSError, ValueError):
+            upd = {}
+        return web.json_response(
+            {
+                "version": __version__,
+                "pads": len(bridge.slots),
+                "slots": slots,
+                "controllers": [dict(c.info(), slot=bridge.slot_of(c.id)) for c in ctrls.values()],
+                "pairing": pairing.info(),
+                "update": upd,
+            }
+        )
+
+    @routes.post("/api/swap")
+    async def swap(req):
+        data = await req.json()
+        a, b = int(data.get("a", -1)), int(data.get("b", -1))
+        if not (0 <= a < len(bridge.slots) and 0 <= b < len(bridge.slots)):
+            return _json_error(400, "bad player numbers")
+        bridge.swap(a, b)
+        return web.json_response({"ok": True})
+
+    @routes.post("/api/pair")
+    async def pair(_):
+        pairing.start()
+        return web.json_response(pairing.info())
+
+    @routes.get("/api/bluetooth")
+    async def bluetooth(_):
+        return web.json_response({"devices": await bt.paired_gamepads()})
+
+    @routes.post("/api/bluetooth/forget")
+    async def forget(req):
+        data = await req.json()
+        try:
+            ok = await bt.forget(str(data.get("mac", "")))
+        except ValueError as e:
+            return _json_error(400, str(e))
+        return web.json_response({"ok": ok})
+
+    @routes.get("/api/profile/{cid}")
+    async def get_profile(req):
+        c = controller(req.match_info["cid"])
+        p = bridge.profile_for(c)
+        return web.json_response(
+            {
+                "model": c.model,
+                "name": c.name,
+                "profile": p.to_json(),
+                "targets": [{"id": t, "label": WII_LABELS.get(t, t), "macro": t in MACROS} for t in TARGETS],
+                "axes": [{"id": a, "label": WII_LABELS.get(a, a)} for a in AXES],
+            }
+        )
+
+    @routes.post("/api/profile/{cid}/reset")
+    async def reset_profile(req):
+        c = controller(req.match_info["cid"])
+        bridge.reset_profile(c.model)
+        return web.json_response({"ok": True})
+
+    @routes.post("/api/profile/{cid}/unbind")
+    async def unbind(req):
+        c = controller(req.match_info["cid"])
+        target = (await req.json()).get("target")
+        p = Profile.from_json(bridge.profile_for(c).to_json())
+        p.buttons = {i: t for i, t in p.buttons.items() if t != target}
+        p.axes.pop(target, None)
+        bridge.save_profile(c.model, p)
+        return web.json_response({"ok": True, "profile": p.to_json()})
+
+    @routes.post("/api/profile/{cid}/capture")
+    async def capture(req):
+        """Wait for the next button press (or stick/trigger move) on this
+        controller and bind it to the target."""
+        c = controller(req.match_info["cid"])
+        data = await req.json()
+        target = data.get("target")
+        if target not in TARGETS and target not in AXES:
+            return _json_error(400, "unknown target")
+        bridge.capturing.add(c.id)
+        try:
+            # Wait for everything to be released first, so a held button
+            # (the one that opened this) isn't taken as the answer.
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + CAPTURE_TIMEOUT
+            while c.raw.active_inputs() and loop.time() < deadline:
+                await asyncio.sleep(0.02)
+            before = c.raw.active_inputs()
+            while loop.time() < deadline:
+                if c.id not in bridge.manager.controllers:
+                    return _json_error(410, "controller disconnected")
+                # Sticks bind an axis; triggers (l2/r2) take an analog axis
+                # or a plain button, whichever the controller has.
+                if target in AXES:
+                    codes = set(c.raw.absinfo) - {0x10, 0x11}
+                    got = capture_axis(c.raw, codes)
+                    if got:
+                        p = Profile.from_json(bridge.profile_for(c).to_json())
+                        p.bind_axis(target, got[0], got[1])
+                        p.buttons = {i: t for i, t in p.buttons.items() if t != target}
+                        bridge.save_profile(c.model, p)
+                        return web.json_response({"ok": True, "input": f"abs:{got[0]}", "profile": p.to_json()})
+                if target in TARGETS:
+                    now = c.raw.active_inputs()
+                    got = capture_button(before, {i for i in now if i.startswith("key:")} if target in AXES else now)
+                    if got:
+                        p = Profile.from_json(bridge.profile_for(c).to_json())
+                        p.bind_button(got, target)
+                        if target in AXES:
+                            p.axes.pop(target, None)
+                        bridge.save_profile(c.model, p)
+                        return web.json_response({"ok": True, "input": got, "profile": p.to_json()})
+                await asyncio.sleep(0.01)
+            return _json_error(408, "nothing pressed")
+        finally:
+            bridge.capturing.discard(c.id)
+
+    @routes.get("/api/live/{cid}")
+    async def live(req):
+        c = controller(req.match_info["cid"])
+        pad = bridge.pad_state(c)
+        return web.json_response(
+            {
+                "buttons": sorted(pad.buttons),
+                "lx": pad.lx,
+                "ly": pad.ly,
+                "rx": pad.rx,
+                "ry": pad.ry,
+                "l2": pad.l2_analog,
+                "r2": pad.r2_analog,
+                "pressed": sorted(c.raw.active_inputs()),
+            }
+        )
+
+    @routes.post("/api/settings")
+    async def settings(req):
+        data = await req.json()
+        pads = data.get("pads")
+        if pads not in (1, 2, 3, 4):
+            return _json_error(400, "players must be 1-4")
+        bridge.store.save_settings(pads=pads)
+        # The USB side is rebuilt on start: restart shortly after replying.
+        asyncio.get_running_loop().call_later(0.5, restart)
+        return web.json_response({"ok": True, "restarting": True})
+
+    @routes.post("/api/update")
+    async def update(_):
+        # The updater runs as its own unit, so it survives restarting this one.
+        proc = await asyncio.create_subprocess_exec("systemctl", "start", "--no-block", "padmote-update.service")
+        await proc.wait()
+        return web.json_response({"ok": True})
+
+    app.add_routes(routes)
+    app.router.add_static("/static/", STATIC)
+    return app

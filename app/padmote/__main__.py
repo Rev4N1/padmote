@@ -1,0 +1,120 @@
+"""padmote's entry point.
+
+python3 -m padmote run           the service: USB gadget, controllers, web page
+python3 -m padmote gadget-down   remove the USB gadget (systemd ExecStopPost)
+python3 -m padmote update        install the latest GitHub release if newer
+python3 -m padmote check         print the latest padmote/Fakemote versions
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import os
+import signal
+import sys
+
+from . import __version__
+
+log = logging.getLogger("padmote")
+
+
+async def serve(port: int) -> None:
+    from aiohttp import web
+
+    from . import bt, gadget
+    from .bridge import Bridge
+    from .controllers import ControllerManager
+    from .store import Store
+    from .web import make_app
+
+    store = Store()
+    pads = store.settings()["pads"]
+    functions = gadget.create(pads)
+    # The /dev/hidgN nodes appear a moment after binding.
+    for _ in range(50):
+        try:
+            nodes = gadget.device_nodes(functions)
+            break
+        except gadget.GadgetError:
+            await asyncio.sleep(0.1)
+    else:
+        nodes = gadget.device_nodes(functions)
+    log.info("padmote %s: %d player(s) on %s", __version__, pads, ", ".join(map(str, nodes)))
+
+    bridge: Bridge | None = None
+    manager = ControllerManager(on_change=lambda: bridge and bridge.assign())
+    bridge = Bridge(store, manager, nodes)
+    pairing = bt.Pairing()
+
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+
+    def restart() -> None:
+        # Exit non-zero: systemd (Restart=always) starts it again, and the
+        # gadget is rebuilt with the new number of players.
+        log.info("restarting to apply settings")
+        os._exit(3)
+
+    app = make_app(bridge, pairing, store.root, restart)
+    runner = web.AppRunner(app, access_log=None)
+    await runner.setup()
+    await web.TCPSite(runner, port=port).start()
+
+    tasks = [asyncio.ensure_future(manager.run()), asyncio.ensure_future(bridge.run())]
+    stopper = asyncio.ensure_future(stop.wait())
+    done, _ = await asyncio.wait([*tasks, stopper], return_when=asyncio.FIRST_COMPLETED)
+    for t in tasks:
+        t.cancel()
+    await runner.cleanup()
+    for t in done:
+        if t is not stopper and t.exception():
+            raise t.exception()
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="padmote")
+    p.add_argument("command", nargs="?", default="run", choices=["run", "gadget-down", "update", "check", "version"])
+    p.add_argument("--port", type=int, default=int(os.environ.get("PADMOTE_PORT", "80")))
+    args = p.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+
+    if args.command == "version":
+        print(__version__)
+        return 0
+    if args.command == "gadget-down":
+        from . import gadget
+
+        gadget.remove()
+        return 0
+    if args.command == "check":
+        from . import update
+
+        print(json.dumps(update.check(record=False), indent=2))
+        return 0
+    if args.command == "update":
+        from . import update
+
+        try:
+            return update.run()
+        except update.UpdateError as e:
+            log.error("%s", e)
+            return 1
+    try:
+        asyncio.run(serve(args.port))
+    except Exception as e:
+        from .gadget import GadgetError
+
+        if isinstance(e, GadgetError):
+            log.error("%s", e)
+            return 2
+        raise
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

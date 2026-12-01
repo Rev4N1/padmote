@@ -1,0 +1,21 @@
+# ========================================================
+# padmote.conf - every setting and secret, in one file.
+# deploy.sh reads it and gives the Pi only what it needs.
+#
+#   cp -n padmote.conf.example padmote.conf
+#
+# Git-ignored; keep a backup somewhere safe (it holds the
+# Pi's password). Fill in every CHANGE_ME.
+# ========================================================
+
+# Login: the user you create in Raspberry Pi Imager. With the password
+# here, deploy.sh types it for SSH (with sshpass) and answers sudo itself.
+PI_USER="CHANGE_ME"
+PI_PASSWORD="CHANGE_ME"
+
+PI_NAME="padmote"           # the hostname you set in Imager
+PI_HOST=""                  # how this PC reaches it over Wi-Fi; empty = <PI_NAME>.local
+
+# How many controllers the Wii sees (1-4). Each is one player. Can also be
+# changed later on the Pi's web page.
+PADS="2"

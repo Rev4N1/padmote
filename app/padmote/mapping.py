@@ -1,0 +1,252 @@
+"""From any controller Linux understands to a DualShock 4 state.
+
+A controller's raw state is what evdev reports: the keys held down and the
+value of each absolute axis. A profile says what each physical input does:
+
+    buttons:  input id -> DS4 button or macro, e.g. "key:304" -> "cross",
+              "abs:16:-" -> "left" (d-pad as a hat), "abs:2:+" -> "l2"
+    axes:     DS4 axis -> {"code": evdev ABS code, "invert": bool}
+              for lx, ly, rx, ry and the analog triggers l2, r2
+
+Input ids are strings so profiles are plain JSON. A profile is stored per
+controller model (vendor:product), so every DS5 shares one remap.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .ds4 import BUTTONS, PadState
+
+# evdev codes (linux/input-event-codes.h), so this module needs no evdev.
+BTN_SOUTH, BTN_EAST, BTN_C, BTN_NORTH, BTN_WEST = 0x130, 0x131, 0x132, 0x133, 0x134
+BTN_TL, BTN_TR, BTN_TL2, BTN_TR2 = 0x136, 0x137, 0x138, 0x139
+BTN_SELECT, BTN_START, BTN_MODE, BTN_THUMBL, BTN_THUMBR = 0x13A, 0x13B, 0x13C, 0x13D, 0x13E
+BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT = 0x220, 0x221, 0x222, 0x223
+BTN_LEFT = 0x110  # touchpad click on DualShock 4 / DualSense
+ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ = 0x00, 0x01, 0x02, 0x03, 0x04, 0x05
+ABS_HAT0X, ABS_HAT0Y = 0x10, 0x11
+
+# Macros: buttons that press a DS4 combination Fakemote reacts to.
+MACROS = {
+    "home": ("l3",),  # Fakemote: L3 is the Wii's HOME
+    "switch_extension": ("l1", "l3"),  # Fakemote: Classic Controller <-> Nunchuk
+    "pointer_mode": ("r1", "r3"),  # Fakemote: how the right stick/touchpad aims
+}
+TARGETS = BUTTONS + tuple(MACROS)
+AXES = ("lx", "ly", "rx", "ry", "l2", "r2")
+
+# What each DS4 button becomes on the Wii, with Fakemote's mapping.
+WII_LABELS = {
+    "cross": "B",
+    "circle": "A",
+    "square": "Y",
+    "triangle": "X",
+    "l1": "L",
+    "r1": "R",
+    "l2": "ZL",
+    "r2": "ZR",
+    "share": "−",
+    "options": "+",
+    "l3": "HOME",
+    "r3": "R3 (pointer combo)",
+    "ps": "PS (unused)",
+    "touchpad": "Touchpad click",
+    "up": "D-pad up",
+    "down": "D-pad down",
+    "left": "D-pad left",
+    "right": "D-pad right",
+    "home": "HOME",
+    "switch_extension": "Classic ⇄ Nunchuk",
+    "pointer_mode": "Pointer mode",
+    "lx": "Left stick →",
+    "ly": "Left stick ↓",
+    "rx": "Right stick →",
+    "ry": "Right stick ↓",
+}
+
+PRESS_THRESHOLD = 0.3  # of an axis's full range, moved from rest, counts as pressed
+
+
+@dataclass
+class AbsInfo:
+    min: int
+    max: int
+
+    def norm(self, value: int) -> float:
+        """-1.0 .. 1.0 (sticks, hats) or 0.0 .. 1.0 for one-sided axes."""
+        span = self.max - self.min
+        if span <= 0:
+            return 0.0
+        return (value - self.min) / span * 2.0 - 1.0
+
+
+@dataclass
+class RawState:
+    keys: set[int] = field(default_factory=set)
+    abs: dict[int, int] = field(default_factory=dict)
+    absinfo: dict[int, AbsInfo] = field(default_factory=dict)
+    # Where each axis sits untouched: the middle for sticks and hats, the
+    # start for triggers. Taken from the first values the controller sends.
+    rest: dict[int, int] = field(default_factory=dict)
+    accel: tuple[float, float, float] | None = None
+    touches: tuple = (None, None)
+
+    def axis(self, code: int) -> float:
+        info = self.absinfo.get(code)
+        if info is None or code not in self.abs:
+            return 0.0
+        return info.norm(self.abs[code])
+
+    def moved(self, code: int) -> float:
+        """How far an axis is from rest, as a fraction of its range (signed)."""
+        info = self.absinfo.get(code)
+        if info is None or code not in self.abs or info.max <= info.min:
+            return 0.0
+        centred = info.min < 0 or code in (ABS_HAT0X, ABS_HAT0Y)
+        rest = self.rest.get(code, (info.min + info.max) // 2 if centred else info.min)
+        return (self.abs[code] - rest) / (info.max - info.min)
+
+    def active_inputs(self) -> set[str]:
+        """Every input id that counts as pressed right now."""
+        out = {f"key:{k}" for k in self.keys}
+        for code in self.abs:
+            d = self.moved(code)
+            if d >= PRESS_THRESHOLD:
+                out.add(f"abs:{code}:+")
+            elif d <= -PRESS_THRESHOLD:
+                out.add(f"abs:{code}:-")
+        return out
+
+
+@dataclass
+class Profile:
+    buttons: dict[str, str] = field(default_factory=dict)
+    axes: dict[str, dict] = field(default_factory=dict)
+
+    def to_json(self) -> dict:
+        return {"buttons": dict(self.buttons), "axes": {k: dict(v) for k, v in self.axes.items()}}
+
+    @classmethod
+    def from_json(cls, data: dict) -> Profile:
+        buttons = {str(k): str(v) for k, v in data.get("buttons", {}).items() if v in TARGETS}
+        axes = {}
+        for k, v in data.get("axes", {}).items():
+            if k in AXES and isinstance(v, dict) and isinstance(v.get("code"), int):
+                axes[k] = {"code": v["code"], "invert": bool(v.get("invert", False))}
+        return cls(buttons, axes)
+
+    def bind_button(self, input_id: str, target: str) -> None:
+        if target not in TARGETS:
+            raise ValueError(f"unknown target {target}")
+        # One physical input does one thing: drop what it did before, and
+        # the old input of this target, so "press the button" replaces.
+        self.buttons = {i: t for i, t in self.buttons.items() if i != input_id and t != target}
+        self.buttons[input_id] = target
+
+    def bind_axis(self, target: str, code: int, invert: bool) -> None:
+        if target not in AXES:
+            raise ValueError(f"unknown axis {target}")
+        self.axes[target] = {"code": code, "invert": invert}
+
+
+def default_profile(absinfo: dict[int, AbsInfo], keys: set[int]) -> Profile:
+    """The standard Linux gamepad layout (DS4, DS5, Xbox, Switch Pro, 8BitDo...)."""
+    buttons = {
+        f"key:{BTN_SOUTH}": "cross",
+        f"key:{BTN_EAST}": "circle",
+        f"key:{BTN_WEST}": "square",
+        f"key:{BTN_NORTH}": "triangle",
+        f"key:{BTN_TL}": "l1",
+        f"key:{BTN_TR}": "r1",
+        f"key:{BTN_SELECT}": "share",
+        f"key:{BTN_START}": "options",
+        f"key:{BTN_MODE}": "home",
+        f"key:{BTN_THUMBL}": "l3",
+        f"key:{BTN_THUMBR}": "r3",
+        f"key:{BTN_LEFT}": "touchpad",
+        f"key:{BTN_DPAD_UP}": "up",
+        f"key:{BTN_DPAD_DOWN}": "down",
+        f"key:{BTN_DPAD_LEFT}": "left",
+        f"key:{BTN_DPAD_RIGHT}": "right",
+        f"abs:{ABS_HAT0X}:-": "left",
+        f"abs:{ABS_HAT0X}:+": "right",
+        f"abs:{ABS_HAT0Y}:-": "up",
+        f"abs:{ABS_HAT0Y}:+": "down",
+    }
+    axes = {"lx": ABS_X, "ly": ABS_Y, "rx": ABS_RX, "ry": ABS_RY}
+    has_triggers = ABS_Z in absinfo and ABS_RZ in absinfo and absinfo[ABS_Z].min >= 0
+    if has_triggers:
+        axes.update(l2=ABS_Z, r2=ABS_RZ)
+    elif ABS_Z in absinfo and ABS_RZ in absinfo and ABS_RX not in absinfo:
+        # Generic HID pads: right stick on Z/Rz, triggers as buttons.
+        axes.update(rx=ABS_Z, ry=ABS_RZ)
+    if BTN_TL2 in keys and not has_triggers:
+        buttons[f"key:{BTN_TL2}"] = "l2"
+        buttons[f"key:{BTN_TR2}"] = "r2"
+    profile = Profile(buttons, {k: {"code": c, "invert": False} for k, c in axes.items() if c in absinfo})
+    return profile
+
+
+def to_pad(raw: RawState, profile: Profile) -> PadState:
+    pad = PadState()
+    pressed = raw.active_inputs()
+    for input_id, target in profile.buttons.items():
+        if input_id in pressed:
+            if target in MACROS:
+                pad.buttons.update(MACROS[target])
+            else:
+                pad.buttons.add(target)
+
+    def stick(name: str) -> int:
+        src = profile.axes.get(name)
+        if not src:
+            return 128
+        v = raw.axis(src["code"])
+        if src["invert"]:
+            v = -v
+        return max(0, min(255, int(round((v + 1.0) * 127.5))))
+
+    pad.lx, pad.ly, pad.rx, pad.ry = stick("lx"), stick("ly"), stick("rx"), stick("ry")
+    for name in ("l2", "r2"):
+        analog = 0
+        src = profile.axes.get(name)
+        if src:
+            v = raw.axis(src["code"])
+            if src["invert"]:
+                v = -v
+            analog = max(0, min(255, int(round((v + 1.0) * 127.5))))
+        if name in pad.buttons:
+            analog = 255
+        elif analog >= 128:
+            pad.buttons.add(name)  # Fakemote reads ZL/ZR from the digital bits
+        if name == "l2":
+            pad.l2_analog = analog
+        else:
+            pad.r2_analog = analog
+    if raw.accel is not None:
+        pad.accel = raw.accel
+    pad.touches = raw.touches
+    return pad
+
+
+def capture_button(before: set[str], after: set[str]) -> str | None:
+    """The input that was just pressed, comparing two active_inputs() sets."""
+    new = sorted(after - before)
+    keys = [i for i in new if i.startswith("key:")]
+    return (keys or new or [None])[0]
+
+
+def capture_axis(raw: RawState, candidates: set[int]) -> tuple[int, bool] | None:
+    """The axis moved furthest from rest, and whether it moved negative.
+
+    The page asks to move the stick right (for x) or down (for y), or to
+    press a trigger, so a negative move means the axis is inverted."""
+    best, best_delta = None, 0.0
+    for code in candidates:
+        delta = raw.moved(code)
+        if abs(delta) > abs(best_delta):
+            best, best_delta = code, delta
+    if best is None or abs(best_delta) < PRESS_THRESHOLD:
+        return None
+    return best, best_delta < 0

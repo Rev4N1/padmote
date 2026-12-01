@@ -1,0 +1,9 @@
+[Unit]
+Description=padmote: install the latest release from GitHub
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PYTHONPATH=/opt/padmote/current/app
+ExecStart=/usr/bin/python3 -m padmote update

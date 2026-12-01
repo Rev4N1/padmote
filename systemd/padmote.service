@@ -1,0 +1,20 @@
+[Unit]
+Description=padmote: Bluetooth controllers to Wii (USB DualShock 4 gadget)
+Wants=bluetooth.service
+After=bluetooth.service sys-kernel-config.mount
+
+[Service]
+Type=simple
+Environment=PYTHONPATH=/opt/padmote/current/app
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m padmote run
+ExecStopPost=/usr/bin/python3 -m padmote gadget-down
+Restart=always
+RestartSec=2
+# Controller input first: the bridge loop runs at a higher priority.
+Nice=-10
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
