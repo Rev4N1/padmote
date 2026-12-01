@@ -67,14 +67,14 @@ phase_system() {
     if [ "$LIVE" = 0 ]; then
         # The image build installs them from image/stage-padmote/00-packages.
         python3 -c 'import evdev, aiohttp' 2>/dev/null || die "python3-evdev/python3-aiohttp missing from the image"
-    elif apt-get -qq -o Acquire::Retries=3 update; then
-        apt-get -qq -o Acquire::Retries=3 -o Dpkg::Options::=--force-confdef \
+    elif apt-get -qq -o Acquire::Retries=3 -o DPkg::Lock::Timeout=600 update; then
+        apt-get -qq -o Acquire::Retries=3 -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confdef \
             -o Dpkg::Options::=--force-confold full-upgrade \
             || warn "package upgrade failed - re-run once online"
-        apt-get -qq -o Acquire::Retries=3 install unattended-upgrades bluez \
+        apt-get -qq -o Acquire::Retries=3 -o DPkg::Lock::Timeout=600 install unattended-upgrades bluez \
             python3-evdev python3-aiohttp \
             || die "couldn't install padmote's packages - re-run once online"
-        apt-get -qq autoremove || true
+        apt-get -qq -o DPkg::Lock::Timeout=600 autoremove || true
     else
         python3 -c 'import evdev, aiohttp' 2>/dev/null \
             || die "no internet, and padmote's packages aren't installed yet - connect the Pi to Wi-Fi first"
