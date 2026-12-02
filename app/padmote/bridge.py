@@ -104,6 +104,9 @@ class Bridge:
         self.on_resize = on_resize
         self._combo_since: dict[str, float] = {}
         self._resize_since: float | None = None
+        self._gc_reading = False
+        self._gc_flip_since: float | None = None
+        self._gc_last_out = b""
         if mode == "gamecube":
             self.port: Slot | None = Slot(-1, nodes[0] if nodes else None)
             self.slots = [Slot(i, None) for i in range(forced or MAX_PADS)]
@@ -208,9 +211,21 @@ class Bridge:
         if report != port.last_report or now - port.last_sent >= KEEPALIVE:
             port.send(report)
             port.last_report, port.last_sent = report, now
+        # Shown in the log: when the Wii starts and stops reading the adapter
+        # (changes that last a second, not a single late read).
+        if port.host_reading == self._gc_reading:
+            self._gc_flip_since = None
+        elif self._gc_flip_since is None:
+            self._gc_flip_since = now
+        elif now - self._gc_flip_since >= 1.0:
+            self._gc_reading, self._gc_flip_since = port.host_reading, None
+            log.info("GameCube adapter: Wii %s", "reading" if port.host_reading else "stopped reading")
         for s in self.slots:
             s.host_reading = port.host_reading
         out = port.read_output()
+        if out and out != self._gc_last_out:
+            log.info("GameCube adapter: Wii sent %s", out[:8].hex(" "))
+            self._gc_last_out = out
         rumble = gcadapter.decode_output(out) if out else None
         if rumble is not None:
             for s, on in zip(self.slots, rumble, strict=False):
