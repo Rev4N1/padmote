@@ -223,7 +223,8 @@ class Bridge:
         for s in self.slots:
             s.host_reading = port.host_reading
         out = port.read_output()
-        if out and out != self._gc_last_out:
+        if out and out[0] != 0x11 and out != self._gc_last_out:
+            # Anything but rumble (which comes several times a second).
             log.info("GameCube adapter: Wii sent %s", out[:8].hex(" "))
             self._gc_last_out = out
         rumble = gcadapter.decode_output(out) if out else None
