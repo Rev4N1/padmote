@@ -23,32 +23,63 @@ def pad(*buttons):
     return p
 
 
-def test_follows_fakemotes_nunchuk_classic_switch(tmp_path, monkeypatch):
+def step(br, s, c, buttons, now, reading=True):
+    """One tick of the Wii loop: what padmote sends, and the Wii reading it."""
+    sent = br._fakemote_combos(s, pad(*buttons), now)
+    s.host_reading = reading
+    br._track_fakemote(s, c, sent if reading else None, now)
+    return sent.buttons
+
+
+def test_starts_classic_and_switches_once_per_press(tmp_path, monkeypatch):
     lights = []
     monkeypatch.setattr(b, "set_leds", lambda c, i, colour: lights.append(colour))
     br = b.Bridge(Store(tmp_path), FakeManager(), [None])
     s, c = br.slots[0], FakeController()
-    s.host_reading = True
-    assert s.extension == "nunchuk" and br.colour(s) == b.COLOURS["nunchuk"]
 
-    br._track_extension(s, c, pad("l1"), 0.0)
-    br._track_extension(s, c, pad("l1", "l3"), 0.1)  # goes down together: switch
-    assert s.extension == "classic" and lights == [b.COLOURS["classic"]] and c.rumbles
-    br._track_extension(s, c, pad("l1", "l3", "cross"), 0.2)  # still held: once only
-    assert s.extension == "classic" and len(lights) == 1
-    br._track_extension(s, c, pad(), 0.3)
+    # The Wii starts reading (a game loaded Fakemote): Nunchuk, then padmote
+    # switches it to Classic by itself, without a buzz.
+    assert step(br, s, c, [], 100.0) == set()
+    assert s.extension == "nunchuk"
+    assert step(br, s, c, [], 100.5) == set()
+    assert step(br, s, c, [], 101.0) == {"l1", "l3"}
+    assert s.extension == "classic" and lights[-1] == b.COLOURS["classic"] and not c.rumbles
+    assert step(br, s, c, [], 101.004) == set()  # let go after one report
 
-    s.host_reading = False  # the Wii stops reading for a moment: no change
-    br._track_extension(s, c, pad(), 0.4)
-    s.host_reading = True
-    br._track_extension(s, c, pad(), 0.6)
+    # L1 + L3 by hand never reaches Fakemote.
+    assert step(br, s, c, ["l1", "l3"], 102.0) == {"l1"}
     assert s.extension == "classic"
 
-    s.host_reading = False  # a game starting reloads Fakemote: Nunchuk again
-    br._track_extension(s, c, pad(), 1.0)
-    s.host_reading = True
-    br._track_extension(s, c, pad(), 1.0 + b.FAKEMOTE_RESTART)
-    assert s.extension == "nunchuk" and lights[-1] == b.COLOURS["nunchuk"]
+    # L1 + Create + R3, held: exactly one switch, buttons kept from the game.
+    t = 103.0
+    assert step(br, s, c, ["l1", "share", "r3"], t) == {"l1", "l3"}
+    assert s.extension == "nunchuk" and c.rumbles
+    for k in range(1, 300):
+        assert step(br, s, c, ["l1", "share", "r3"], t + k * 0.004) == set()
+    assert s.extension == "nunchuk"
+    step(br, s, c, [], t + 2)
+
+    # The Wii can't take the report yet: padmote keeps it until it can.
+    t = 106.0
+    assert step(br, s, c, ["r1", "options", "l3"], t, reading=False) == {"r1", "r3"}
+    assert step(br, s, c, ["r1", "options", "l3"], t + 0.004) == {"r1", "r3"}
+    assert step(br, s, c, ["r1", "options", "l3"], t + 0.008) == set()
+    assert s.extension == "nunchuk"  # pointer mode doesn't change it
+
+    # A game starting reloads Fakemote: Nunchuk, then Classic again.
+    step(br, s, c, [], 110.0, reading=False)
+    step(br, s, c, [], 112.0)
+    assert s.extension == "nunchuk"
+    assert step(br, s, c, [], 113.0) == {"l1", "l3"} and s.extension == "classic"
+
+
+def test_remapped_button_switches(tmp_path, monkeypatch):
+    monkeypatch.setattr(b, "set_leds", lambda c, i, colour: None)
+    br = b.Bridge(Store(tmp_path), FakeManager(), [None])
+    s, c = br.slots[0], FakeController()
+    s.stopped_since, s.host_reading = None, True
+    assert step(br, s, c, ["switch_extension", "cross"], 0.0) == {"l1", "l3", "cross"}
+    assert s.extension == "classic"
 
 
 def test_gamecube_mode_is_purple(tmp_path):

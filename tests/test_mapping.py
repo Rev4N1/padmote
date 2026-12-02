@@ -87,12 +87,12 @@ def test_home_button_is_ps():
     assert to_pad(raw, default_profile(raw.absinfo, DS5_KEYS)).buttons == {"ps"}  # Fakemote: HOME; Nintendont: quit
 
 
-def test_macros_press_combinations():
+def test_macros_ask_the_bridge_for_fakemotes_combos():
     p = Profile({"key:1": "switch_extension", "key:2": "pointer_mode"}, {})
     raw = RawState(keys={1})
-    assert to_pad(raw, p).buttons == {"l1", "l3"}
+    assert to_pad(raw, p).buttons == {"switch_extension"}  # bridge: L1 + L3 once
     raw.keys = {2}
-    assert to_pad(raw, p).buttons == {"r1", "r3"}
+    assert to_pad(raw, p).buttons == {"pointer_mode"}
 
 
 def test_shake_swings_the_accelerometer():

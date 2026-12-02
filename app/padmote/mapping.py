@@ -31,8 +31,9 @@ ABS_HAT0X, ABS_HAT0Y = 0x10, 0x11
 # Macros: buttons that press a DS4 combination Fakemote reacts to.
 MACROS = {
     "home": ("ps",),  # Fakemote: PS is the Wii's HOME; Nintendont (GameCube mode): quit
-    "switch_extension": ("l1", "l3"),  # Fakemote: Classic Controller <-> Nunchuk
-    "pointer_mode": ("r1", "r3"),  # Fakemote: how the right stick/touchpad aims
+    # Requests the bridge turns into Fakemote's L1 + L3 / R1 + R3 (see bridge.FAKEMOTE_COMBOS)
+    "switch_extension": ("switch_extension",),  # Fakemote: Classic Controller <-> Nunchuk
+    "pointer_mode": ("pointer_mode",),  # Fakemote: how the right stick/touchpad aims
 }
 # Shake: while held, the accelerometer swings hard, for games that want a
 # shake (Mario Galaxy spin, NSMBW, Kirby...) on controllers without motion.
@@ -53,8 +54,8 @@ WII_LABELS = {
     "r2": "ZR · —",
     "share": "−",
     "options": "+",
-    "l3": "L3 (with L1: Classic ⇄ Nunchuk)",
-    "r3": "R3 (with R1: pointer mode)",
+    "l3": "L3 (R1 + Options + L3: pointer mode)",
+    "r3": "R3 (L1 + Create + R3: Classic ⇄ Nunchuk)",
     "ps": "HOME",
     "touchpad": "Touchpad click: A",
     "up": "D-pad up",

@@ -4,6 +4,7 @@ that keeps the Wii's view of them current."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import errno
 import logging
 import os
@@ -43,14 +44,27 @@ COLOURS = {
     "nunchuk": (255, 255, 255),  # white: a Wii Remote + Nunchuk (Fakemote)
     "classic": (255, 70, 0),  # orange: a Classic Controller (Fakemote)
 }
-# Fakemote 0.5.1 starts every controller as a Wii Remote + Nunchuk and
-# toggles to Classic Controller and back each time L1 + L3 go down together.
-# padmote can't ask Fakemote, so it follows the same rule on the reports it
-# sends. Fakemote starts over when the Wii loads it again (a game starting),
-# which padmote sees as the Wii not reading the DS4 for a moment.
-EXTENSION_COMBO = {"l1", "l3"}
+# Fakemote 0.5.1 starts every controller as a Wii Remote + Nunchuk, toggles
+# to Classic Controller and back each time L1 + L3 go down together, and
+# changes the pointer mode on R1 + R3. It maps L3 and R3 to nothing else, so
+# padmote never passes them through: L1 + L3 by chance, or held, can't switch.
+# Instead padmote presses Fakemote's combo itself, once per press of a harder
+# combo (or a remapped button), however long that is held: in exactly one
+# report the Wii reads, then let go. That way padmote knows every switch
+# Fakemote makes. padmote wants Classic Controller first, so a moment after
+# Fakemote starts it switches once by itself. Fakemote starts over when
+# the Wii loads it again (a game starting), which padmote sees as the Wii not
+# reading the DS4 for a moment.
+FAKEMOTE_COMBOS = {
+    # request: (what you press, what Fakemote gets)
+    "switch_extension": ({"l1", "share", "r3"}, {"l1", "l3"}),
+    "pointer_mode": ({"r1", "options", "l3"}, {"r1", "r3"}),
+}
+COMBO_GIVE_UP = 0.5  # the Wii didn't read the combo in this long (not playing): drop it
+COMBO_GAP = 0.15  # after a combo, this long without one before the next
 FAKEMOTE_RESTART = 1.0  # seconds the Wii stopped reading: Fakemote starts over
-PULSE = 0.2  # a short rumble when the controller type changes
+START_CLASSIC_AFTER = 1.0  # seconds after Fakemote starts: switch it to Classic
+PULSE = 0.2  # a short rumble when a combo has reached the Wii
 PULSE_RUMBLE = (200, 200)
 
 
@@ -66,8 +80,15 @@ class Slot:
         self.rumble = (0, 0)
         self.host_reading = False
         self.extension = "nunchuk"  # Wii mode: what Fakemote makes of this DS4
-        self.combo_down = False
-        self.stopped_since: float | None = None
+        self.requests_down: set[str] = set()
+        self.combo: str | None = None  # the Fakemote combo padmote is pressing
+        self.combo_since = 0.0
+        self.combo_delivered: float | None = None  # when the Wii read it
+        # The Wii not reading since then (0: since padmote started, so the
+        # first read is a Fakemote that has just started).
+        self.stopped_since: float | None = 0.0
+        self.classic_at: float | None = None  # when to switch a new Fakemote to Classic
+        self.combo_auto = False
         self.pulse_until = 0.0
 
     def open(self) -> None:
@@ -205,28 +226,64 @@ class Bridge:
         else:
             self._combo_since.pop(c.id, None)
 
-    def _track_extension(self, s: Slot, c: Controller | None, pad: ds4.PadState, now: float) -> None:
-        """Wii mode: follow Fakemote's Wii Remote + Nunchuk / Classic Controller
-        switch (see EXTENSION_COMBO), shown on the light bar."""
+    def _fakemote_combos(self, s: Slot, pad: ds4.PadState, now: float) -> ds4.PadState:
+        """Wii mode: what goes to Fakemote. L3 and R3 never do on their own;
+        a new combo request (FAKEMOTE_COMBOS) becomes Fakemote's combo until
+        one report with it has gone to the Wii, then COMBO_GAP without it."""
+        held = pad.buttons
+        requests = {name for name, (press, _) in FAKEMOTE_COMBOS.items() if press <= held or name in held}
+        new = requests - s.requests_down
+        s.requests_down = requests
+        out = held - {"l3", "r3"} - set(FAKEMOTE_COMBOS)
+        for name in requests:
+            out -= FAKEMOTE_COMBOS[name][0]  # held for the combo: not for the game
+        if s.combo is not None:
+            done = s.combo_delivered is not None and now - s.combo_delivered >= COMBO_GAP
+            if done or (s.combo_delivered is None and now - s.combo_since >= COMBO_GIVE_UP):
+                s.combo = None
+        if s.combo is None and new:
+            s.combo, s.combo_since, s.combo_delivered, s.combo_auto = sorted(new)[0], now, None, False
+        elif s.combo is None and s.classic_at is not None and now >= s.classic_at:
+            s.classic_at = None
+            if s.extension == "nunchuk":
+                s.combo, s.combo_since, s.combo_delivered, s.combo_auto = "switch_extension", now, None, True
+        if s.combo is not None and s.combo_delivered is None:
+            out |= FAKEMOTE_COMBOS[s.combo][1]
+        if out == held:
+            return pad
+        return dataclasses.replace(pad, buttons=out)
+
+    def _track_fakemote(self, s: Slot, c: Controller | None, sent: ds4.PadState | None, now: float) -> None:
+        """Wii mode: what Fakemote has made of this DS4, shown on the light bar.
+        sent: the report that just reached the Wii, if one did. A combo counts
+        once a report holding it has."""
         before = s.extension
         if not s.host_reading:
             if s.stopped_since is None:
                 s.stopped_since = now
-            s.combo_down = False
             return
         if s.stopped_since is not None:
             if now - s.stopped_since >= FAKEMOTE_RESTART:
-                s.extension = "nunchuk"
+                s.extension = "nunchuk"  # a Fakemote that has just started
+                s.classic_at = now + START_CLASSIC_AFTER
             s.stopped_since = None
-        down = c is not None and pad.buttons >= EXTENSION_COMBO
-        if down and not s.combo_down:
-            s.extension = "classic" if s.extension == "nunchuk" else "nunchuk"
-            log.info("player %d: %s", s.index + 1, s.extension)
-        s.combo_down = down
+        if (
+            sent is not None
+            and s.combo is not None
+            and s.combo_delivered is None
+            and FAKEMOTE_COMBOS[s.combo][1] <= sent.buttons
+        ):
+            s.combo_delivered = now
+            if s.combo == "switch_extension":
+                s.extension = "classic" if s.extension == "nunchuk" else "nunchuk"
+                log.info("player %d: %s", s.index + 1, s.extension)
+            else:
+                log.info("player %d: pointer mode changed", s.index + 1)
+            if c is not None and not s.combo_auto:
+                c.rumble(*PULSE_RUMBLE)
+                s.pulse_until = now + PULSE
         if s.extension != before and c is not None:
             set_leds(c, s.index, self.colour(s))
-            c.rumble(*PULSE_RUMBLE)
-            s.pulse_until = now + PULSE
 
     def wants_more(self, now: float | None = None) -> bool:
         """Whether the automatic pairing search should run (see AUTO_PAIR_WINDOW)."""
@@ -311,12 +368,16 @@ class Bridge:
                     pad = neutral if c is None or c.id in self.capturing else self.pad_state(c)
                     if c is not None:
                         self._check_switch(c, pad, now)
+                    pad = self._fakemote_combos(s, pad, now)
                     body = ds4.encode(pad, 0)
-                    if body != s.last_report or now - s.last_sent >= KEEPALIVE:
+                    sent = None
+                    combo_waiting = s.combo is not None and s.combo_delivered is None
+                    if body != s.last_report or now - s.last_sent >= KEEPALIVE or combo_waiting:
                         s.counter = (s.counter + 1) & 0xFFFF
                         s.send(ds4.encode(pad, s.counter, ds4.timestamp_now()))
                         s.last_report, s.last_sent = body, now
-                    self._track_extension(s, c, pad, now)
+                        sent = pad if s.host_reading else None
+                    self._track_fakemote(s, c, sent, now)
                     if s.pulse_until and now >= s.pulse_until:
                         s.pulse_until = 0.0
                         if c is not None:
