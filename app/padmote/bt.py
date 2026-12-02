@@ -13,9 +13,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 
 log = logging.getLogger(__name__)
 
+STUCK_AFTER = 3.0  # a controller with motion sensors silent this long: its link is dead
+RESET_EVERY = 60.0  # at most one radio reset this often
 PAIR_TIMEOUT = 60  # "Pair" on the web page
 AUTO_SCAN = 12  # automatic pairing: look this long...
 AUTO_PAUSE = 8  # ...then rest this long, so connected controllers keep a quiet radio
@@ -35,6 +38,57 @@ async def _ctl(*args: str, timeout: float = 15) -> str:
         await proc.wait()
         return ""
     return _ANSI.sub("", out.decode(errors="replace"))
+
+
+async def _run(*args: str, timeout: float = 15) -> str:
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
+        )
+    except FileNotFoundError:
+        return f"{args[0]} not found"
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+    except TimeoutError:
+        proc.kill()
+        await proc.wait()
+        return "timed out"
+    return out.decode(errors="replace").strip()
+
+
+def stuck(controllers, now: float) -> list:
+    """Controllers still listed as connected that stopped sending. DualSense
+    and DualShock 4 send motion reports nonstop while connected, so a second
+    or more of silence means the link died without the Pi noticing."""
+    return [c for c in controllers if c.motion is not None and c.last_motion and now - c.last_motion > STUCK_AFTER]
+
+
+async def watchdog(manager) -> None:
+    """When a controller goes silent but stays "connected" (the Pi Zero's
+    Bluetooth can get stuck like that: the controller turns off, and pressing
+    PS never reconnects it), disconnect it; if that doesn't free it, restart
+    the Bluetooth radio. Then PS reconnects the controller as usual."""
+    last_reset = float("-inf")
+    while True:
+        await asyncio.sleep(1)
+        now = time.monotonic()
+        dead = stuck(manager.controllers.values(), now)
+        if not dead or now - last_reset < RESET_EVERY:
+            continue
+        last_reset = now
+        for c in dead:
+            log.warning("%s sent nothing for %.0f s: its Bluetooth link is dead, disconnecting it", c.name, STUCK_AFTER)
+            out = await _ctl("disconnect", c.id.upper(), timeout=10)
+            log.info("bluetoothctl disconnect: %s", out.strip()[-120:] or "no answer")
+        await asyncio.sleep(5)
+        if any(c.id in manager.controllers for c in dead):
+            log.warning("Bluetooth still stuck: restarting the Bluetooth radio")
+            log.info("rfkill block: %s", await _run("rfkill", "block", "bluetooth") or "ok")
+            await asyncio.sleep(2)
+            log.info("rfkill unblock: %s", await _run("rfkill", "unblock", "bluetooth") or "ok")
+            await asyncio.sleep(3)
+            out = await _ctl("power", "on", timeout=10)
+            log.info("bluetoothctl power on: %s", out.strip()[-120:] or "no answer")
 
 
 async def is_gamepad(mac: str) -> bool:

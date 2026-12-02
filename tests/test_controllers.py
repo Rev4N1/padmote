@@ -176,3 +176,14 @@ async def test_reconnect_before_cleanup_takes_the_new_device(fake_evdev):
     assert old.gamepad.closed
     for t in new._tasks:
         t.cancel()
+
+
+def test_stuck_controllers_are_the_silent_ones_with_motion():
+    from types import SimpleNamespace
+
+    from padmote.bt import STUCK_AFTER, stuck
+
+    talking = SimpleNamespace(motion=object(), last_motion=100.0)
+    silent = SimpleNamespace(motion=object(), last_motion=100.0 - STUCK_AFTER - 1)
+    no_motion = SimpleNamespace(motion=None, last_motion=0.0)  # can't tell: leave alone
+    assert stuck([talking, silent, no_motion], 100.0) == [silent]

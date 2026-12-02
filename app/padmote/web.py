@@ -103,23 +103,25 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
 
     @routes.get("/api/logs")
     async def logs(_):
-        proc = await asyncio.create_subprocess_exec(
-            "journalctl",
-            "-u",
-            "padmote",
-            "-u",
-            "padmote-update",
-            "-b",
-            "-n",
-            "300",
-            "--no-pager",
-            "-o",
-            "short",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-        )
-        out, _ = await proc.communicate()
-        return web.Response(text=out.decode(errors="replace"), content_type="text/plain")
+        async def journal(*args: str) -> str:
+            proc = await asyncio.create_subprocess_exec(
+                "journalctl",
+                *args,
+                "-b",
+                "--no-pager",
+                "-o",
+                "short",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+            )
+            out, _ = await proc.communicate()
+            return out.decode(errors="replace")
+
+        app_log = await journal("-u", "padmote", "-u", "padmote-update", "-u", "bluetooth", "-n", "300")
+        # The kernel's Bluetooth messages: a stuck radio shows up there.
+        kernel = await journal("-k", "-n", "100", "--grep", "bluetooth|hci|brcm|bcm|l2cap")
+        text = app_log + "\n---- kernel: Bluetooth ----\n" + kernel
+        return web.Response(text=text, content_type="text/plain")
 
     @routes.post("/api/swap")
     async def swap(req):

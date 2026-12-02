@@ -184,7 +184,13 @@ the light stays right; white outside games is normal (no Fakemote running).
   `PWR` port, or it's a charge-only cable. The page's top box says when the
   USB side has a problem.
 - **The controller won't pair:** put it in pairing mode again; if it was paired
-  to a PS5 before, that's fine. Or press **Search now** on the page.
+  to a PS5 before, that's fine. Or press **Search now** on the page. padmote
+  only searches by itself while no controller is connected.
+- **The controller turns off in a game and PS doesn't bring it back:** the
+  Pi's Bluetooth got stuck. padmote notices within a few seconds (the
+  controller stops sending), disconnects it and, if needed, restarts the Pi's
+  Bluetooth; then PS reconnects it. If it still doesn't, unplug the Pi and
+  plug it back in, and send the log (it includes the Pi's Bluetooth messages).
 - **Wrong buttons:** page → **Buttons** → *Set* on each wrong one, or *Back to
   default*.
 - **The Wii freezes when you quit a GameCube game:** that's Nintendont going

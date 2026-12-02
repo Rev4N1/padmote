@@ -103,6 +103,7 @@ async def serve(port: int) -> None:
     # ...these are helpers (the Wi-Fi check ends after a minute, by design).
     helpers = [
         asyncio.ensure_future(pairing.auto(bridge.wants_more)),
+        asyncio.ensure_future(bt.watchdog(manager)),
         asyncio.ensure_future(wifi.fallback()),
     ]
     stopper = asyncio.ensure_future(stop.wait())

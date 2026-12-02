@@ -35,6 +35,7 @@ class Controller:
     touchpad: object | None = None
     raw: RawState = field(default_factory=RawState)
     connected_at: float = field(default_factory=time.monotonic)
+    last_motion: float = 0.0  # last report from the motion sensors (they never stop)
     ff_effect: int | None = None
     _tasks: list = field(default_factory=list)
     _slots: dict = field(default_factory=dict)  # touchpad MT slot -> (x, y)
@@ -170,6 +171,7 @@ class ControllerManager:
         self._orphan_tries.pop(dev.path, None)
         if INPUT_PROP_ACCELEROMETER in props and c.motion is None:
             c.motion = dev
+            c.last_motion = time.monotonic()
             absinfo = dict(dev.capabilities(absinfo=True).get(EV_ABS, []))
             # resolution = units per g for accelerometer axes
             c._accel_res = tuple((absinfo[a].resolution or 1) if a in absinfo else 1 for a in (0, 1, 2))
@@ -217,6 +219,7 @@ class ControllerManager:
         acc = [0, 0, 0]
         try:
             async for ev in c.motion.async_read_loop():
+                c.last_motion = time.monotonic()
                 if ev.type == EV_ABS and ev.code in (0, 1, 2):
                     acc[ev.code] = ev.value
                 elif ev.type == 0:  # EV_SYN: one full sample

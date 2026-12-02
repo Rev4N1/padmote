@@ -30,12 +30,11 @@ MAX_PADS = 2
 # controller that went to sleep for a moment shouldn't reconnect everything).
 GROW_AFTER = 2.0
 SHRINK_AFTER = 15.0
-# The automatic Bluetooth search (pairing.auto) runs while no controller is
-# connected, or in the first minutes after start while there's room for one
-# more. Not forever: on a Pi Zero, Bluetooth and Wi-Fi share one radio and
-# scanning adds lag to the controllers already playing. "Search now" on the
-# page works any time.
-AUTO_PAIR_WINDOW = 180.0
+# The automatic Bluetooth search (pairing.auto) runs only while no controller
+# is connected: on a Pi Zero, Bluetooth and Wi-Fi share one radio, and
+# searching next to a connected controller drops it (seen: a DualSense that
+# went dead seconds after a search, with the Pi's Bluetooth stuck). Paired
+# controllers reconnect without a search; a second new one: "Search now".
 
 # The light bar shows what the controller is on the Wii right now; the
 # player number is on the DualSense's white lights.
@@ -337,12 +336,8 @@ class Bridge:
         return d
 
     def wants_more(self, now: float | None = None) -> bool:
-        """Whether the automatic pairing search should run (see AUTO_PAIR_WINDOW)."""
-        n = len(self.manager.controllers)
-        if n >= (self.forced or MAX_PADS):
-            return False
-        now = time.monotonic() if now is None else now
-        return n == 0 or now - self._started < AUTO_PAIR_WINDOW
+        """Whether the automatic pairing search should run: nobody connected."""
+        return len(self.manager.controllers) == 0
 
     def _check_resize(self, now: float) -> None:
         """Wii mode, auto: as many DS4s as connected controllers (1-2)."""
