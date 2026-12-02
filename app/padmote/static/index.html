@@ -167,7 +167,7 @@ function renderSettings() {
   if (document.activeElement !== $("mode")) $("mode").value = status.mode;
   $("mode-info").textContent = (status.mode === "wii"
     ? "Wii games through Fakemote (Game IOS 252)."
-    : "GameCube games through Nintendont.") + " Hold Create + Options for 3 s on a controller to switch.";
+    : "GameCube games through Nintendont.") + " Hold Create + Options for 3 s on a controller to switch, before starting the game (switching during one freezes the Wii).";
   $("auto-update").checked = status.auto_update === true;
   const u = status.update || {};
   let t = "Checks GitHub every day.";
