@@ -5,9 +5,8 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/Rev4N1/padmote/main/install.sh | sudo bash
 #
-# Players: "sudo env PADS=2 bash" for 2 (default 1, or what
-# the web page was last set to). Safe to run again: it
-# updates and keeps paired controllers and remaps.
+# Safe to run again: it updates and keeps paired controllers,
+# remaps and the settings chosen on the web page.
 # ========================================================
 set -eu
 
@@ -18,13 +17,6 @@ die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 [ -n "$DRY_RUN" ] || [ "$(id -u)" = 0 ] || die "run it with sudo: curl -fsSL https://raw.githubusercontent.com/$REPO/main/install.sh | sudo bash"
 [ -n "$DRY_RUN" ] || [ -f /boot/firmware/config.txt ] || die "this is for Raspberry Pi OS (Trixie) on a Raspberry Pi"
 command -v curl >/dev/null || die "curl is missing (sudo apt-get install curl)"
-
-# Players: PADS=..., else what the web page saved, else 1.
-if [ -z "${PADS:-}" ] && [ -r /var/lib/padmote/settings.json ]; then
-    PADS=$(sed -n 's/.*"pads": *\([1-4]\).*/\1/p' /var/lib/padmote/settings.json | head -n1)
-fi
-PADS="${PADS:-1}"
-case "$PADS" in 1|2|3|4) ;; *) die "PADS must be 1, 2, 3 or 4" ;; esac
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -46,7 +38,6 @@ curl -fsSL --retry 3 -o "$work/SHA256SUMS" "$base/SHA256SUMS" || die "download f
 mkdir "$work/bundle"
 tar -xzf "$work/$tarball" -C "$work/bundle" --no-same-owner
 [ -f "$work/bundle/setup.sh" ] || die "release $version has no setup.sh - too old for install.sh"
-printf "PI_NAME='%s'\nPADS='%s'\n" "$(hostname)" "$PADS" > "$work/bundle/pi.conf"
 
 if [ -n "$DRY_RUN" ]; then
     printf 'dry run: padmote %s downloaded and verified, setup.sh not run\n' "$version"

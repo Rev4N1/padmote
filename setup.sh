@@ -22,13 +22,6 @@ die()  { printf '  [FAIL] %s\n' "$*"; exit 1; }
 
 [ "$(id -u)" = 0 ] || die "run as root (sudo)"
 
-# Optional settings from install.sh: PADS (players).
-if [ -r "$DIR/pi.conf" ]; then
-    # shellcheck source=/dev/null  # written by install.sh next to this script
-    . <(tr -d '\r' < "$DIR/pi.conf")
-fi
-: "${PADS:=1}"
-
 NEED_REBOOT=0
 CFG=/boot/firmware/config.txt
 [ -f "$CFG" ] || die "$CFG not found - this needs Raspberry Pi OS Lite (Trixie)"
@@ -270,20 +263,9 @@ phase_app() {
     # shellcheck disable=SC2012  # release dir names are plain version numbers
     ls -1dt "$APP_ROOT"/releases/*/ 2>/dev/null | tail -n +4 | xargs -r rm -rf
 
+    # Settings (players, mode) live in $STATE and are changed on the web
+    # page; installing or updating never touches them.
     mkdir -p "$STATE"
-    python3 - "$STATE/settings.json" "$PADS" <<'EOF'
-import json, sys, os
-path, pads = sys.argv[1], int(sys.argv[2])
-s = {}
-if os.path.exists(path):
-    with open(path) as f:
-        s = json.load(f)
-if s.get("pads") != pads:
-    s["pads"] = pads
-    with open(path + ".tmp", "w") as f:
-        json.dump(s, f, indent=2)
-    os.replace(path + ".tmp", path)
-EOF
 
     for u in padmote.service padmote-update.service padmote-update.timer; do
         install -m 644 "$APP_ROOT/current/systemd/$u" "/etc/systemd/system/$u"
