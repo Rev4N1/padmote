@@ -17,7 +17,7 @@ from aiohttp import web
 from . import __version__, bt, wifi
 from .bridge import Bridge
 from .mapping import AXES, MACROS, TARGETS, WII_LABELS, Profile, capture_axis, capture_button, input_label
-from .store import MAX_PADS, MODES, PADS_CHOICES
+from .store import MAX_PADS, MODES, PADS_CHOICES, START_MODES
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -70,6 +70,7 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
                 "pads": bridge.forced or "auto",
                 "players": len(bridge.slots),
                 "mode": bridge.mode,
+                "start_mode": bridge.store.settings()["start_mode"],
                 "slots": slots,
                 "controllers": [dict(c.info(), slot=bridge.slot_of(c.id)) for c in ctrls.values()],
                 "pairing": pairing.info(),
@@ -258,6 +259,10 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
             if data["pads"] not in PADS_CHOICES or isinstance(data["pads"], bool):
                 return _json_error(400, f"players must be auto or 1-{MAX_PADS}")
             changes["pads"] = data["pads"]
+        if "start_mode" in data:
+            if data["start_mode"] not in START_MODES:
+                return _json_error(400, "start_mode must be gamecube, wii or last")
+            changes["start_mode"] = data["start_mode"]
         if "auto_update" in data:
             if not isinstance(data["auto_update"], bool):
                 return _json_error(400, "auto_update must be true or false")

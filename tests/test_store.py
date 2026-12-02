@@ -36,3 +36,19 @@ def test_profiles(tmp_path):
 def test_corrupt_file_falls_back(tmp_path):
     (tmp_path / "settings.json").write_text("{not json")
     assert Store(tmp_path).settings()["pads"] == "auto"
+
+
+def test_start_mode_once_per_pi_start(tmp_path):
+    s = Store(tmp_path)
+    assert s.mode_for_this_start("boot-1") == "gamecube"  # the default
+    s.save_settings(mode="wii")  # switched (Create + Options)
+    assert s.mode_for_this_start("boot-1") == "wii"  # padmote restarted: keeps it
+    assert s.mode_for_this_start("boot-2") == "gamecube"  # the Wii turned off and on
+    s.save_settings(start_mode="wii")
+    assert s.mode_for_this_start("boot-3") == "wii"
+    s.save_settings(start_mode="last", mode="gamecube")
+    assert s.mode_for_this_start("boot-4") == "gamecube"
+    s.save_settings(mode="wii")
+    assert s.mode_for_this_start("boot-5") == "wii"
+    s.save_settings(start_mode="sometimes")
+    assert s.settings()["start_mode"] == "gamecube"

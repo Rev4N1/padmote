@@ -81,6 +81,8 @@
     <h2>Settings</h2>
     <div class="row"><div class="grow">Mode<div class="sub" id="mode-info"></div></div>
       <select id="mode"><option value="gamecube">GameCube games</option><option value="wii">Wii games</option></select></div>
+    <div class="row"><div class="grow">Start in<div class="sub">The mode each time the Wii turns on. A switch lasts until then.</div></div>
+      <select id="start-mode"><option value="gamecube">GameCube games</option><option value="wii">Wii games</option><option value="last">Last used</option></select></div>
     <div class="row"><div class="grow">Players<div class="sub">Auto: as many as there are controllers connected. Changing this restarts padmote for a few seconds.</div></div>
       <select id="pads"><option value="auto">Auto</option><option value="1">Always 1</option><option value="2">Always 2</option></select></div>
     <div class="row"><div class="grow">Updates<div class="sub" id="update-info"></div></div>
@@ -165,6 +167,7 @@ function renderPairing() {
 function renderSettings() {
   if (document.activeElement !== $("pads")) $("pads").value = String(status.pads);
   if (document.activeElement !== $("mode")) $("mode").value = status.mode;
+  if (document.activeElement !== $("start-mode")) $("start-mode").value = status.start_mode;
   $("mode-info").textContent = (status.mode === "wii"
     ? "Wii games through Fakemote (Game IOS 252)."
     : "GameCube games through Nintendont.") + " Hold Create + Options for 3 s on a controller to switch, before starting the game (switching during one freezes the Wii).";
@@ -288,6 +291,11 @@ $("mode").onchange = async (e) => {
   catch (err) { e.target.value = status.mode; $("settings-msg").textContent = "Not now: " + err.message + "."; return; }
   $("settings-msg").textContent = "Restarting…";
   setTimeout(() => { $("settings-msg").textContent = ""; refresh(); }, 6000);
+};
+$("start-mode").onchange = async (e) => {
+  await api("/api/settings", {start_mode: e.target.value});
+  $("settings-msg").textContent = "Saved: from the next time the Wii turns on.";
+  refresh();
 };
 let askedAutoUpdate = false;
 async function askAutoUpdate() {

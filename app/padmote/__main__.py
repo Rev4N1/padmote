@@ -31,8 +31,8 @@ async def serve(port: int) -> None:
     from .web import make_app
 
     store = Store()
+    mode = store.mode_for_this_start()
     settings = store.settings()
-    mode = settings["mode"]
     forced = settings["pads"] if settings["pads"] != "auto" else None
     # GameCube mode: one adapter whatever the players. Wii mode: a DS4 per
     # player; on auto, as many as were connected last time (on_resize).

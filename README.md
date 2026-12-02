@@ -106,7 +106,9 @@ Wi-Fi is only for the page and for updates: playing doesn't need it.
 
 padmote is one of two USB devices, and the Wii only reads each one in its own
 kind of game. **Hold Create + Options for 3 seconds** on a controller (or use
-the page) to switch; padmote reconnects in a few seconds. **Switch before
+the page) to switch; padmote reconnects in a few seconds. It starts in
+GameCube mode each time the Wii turns on (the page's *Start in* changes that:
+GameCube, Wii or last used). **Switch before
 starting the game**, in USB Loader GX (the light: purple = GameCube mode):
 Nintendont and Fakemote look for their controller only when the game starts,
 and switching while a game runs unplugs padmote under it, which freezes the

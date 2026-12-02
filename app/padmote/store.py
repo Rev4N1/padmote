@@ -15,9 +15,17 @@ from .mapping import Profile
 DEFAULT_DIR = Path(os.environ.get("PADMOTE_STATE", "/var/lib/padmote"))
 MAX_PADS = 2  # players; two are what has been tested on a Wii
 MODES = ("gamecube", "wii")
+START_MODES = ("gamecube", "wii", "last")  # the mode each time the Pi starts (the Wii turns on)
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 PADS_CHOICES = ("auto", 1, 2)
 # auto_update: None until the page has asked (installing updates is off until then)
-DEFAULT_SETTINGS = {"pads": "auto", "mode": "gamecube", "auto_pads": 1, "auto_update": None}
+DEFAULT_SETTINGS = {
+    "pads": "auto",
+    "mode": "gamecube",
+    "start_mode": "gamecube",
+    "auto_pads": 1,
+    "auto_update": None,
+}
 
 
 def _read(path: Path, default):
@@ -64,9 +72,29 @@ class Store:
             s["auto_pads"] = DEFAULT_SETTINGS["auto_pads"]
         if s.get("mode") not in MODES:
             s["mode"] = DEFAULT_SETTINGS["mode"]
+        if s.get("start_mode") not in START_MODES:
+            s["start_mode"] = DEFAULT_SETTINGS["start_mode"]
         if s.get("auto_update") is not None and not isinstance(s.get("auto_update"), bool):
             s["auto_update"] = DEFAULT_SETTINGS["auto_update"]
         return s
+
+    def mode_for_this_start(self, boot_id: str | None = None) -> str:
+        """The mode to run in. The first time after the Pi starts, start_mode
+        (GameCube unless the page says otherwise); after that, the mode last
+        switched to, so a switch survives padmote restarting (updates, the
+        switch itself) until the Wii is turned off."""
+        if boot_id is None:
+            try:
+                boot_id = BOOT_ID.read_text().strip()
+            except OSError:
+                boot_id = ""
+        s = self.settings()
+        if s.get("boot_id") == boot_id or s["start_mode"] == "last":
+            if s.get("boot_id") != boot_id:
+                self.save_settings(boot_id=boot_id)
+            return s["mode"]
+        self.save_settings(mode=s["start_mode"], boot_id=boot_id)
+        return s["start_mode"]
 
     def save_settings(self, **changes) -> dict:
         s = self.settings()
