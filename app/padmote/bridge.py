@@ -64,7 +64,10 @@ COMBO_GIVE_UP = 0.5  # the Wii didn't read the combo in this long (not playing):
 COMBO_GAP = 0.15  # after a combo, this long without one before the next
 FAKEMOTE_RESTART = 1.0  # seconds the Wii stopped reading: Fakemote starts over
 START_CLASSIC_AFTER = 1.0  # seconds after Fakemote starts: switch it to Classic
-PULSE = 0.2  # a short rumble when a combo has reached the Wii
+# A combo that reached the Wii buzzes: once for Classic/Nunchuk; for the
+# pointer, as many times as the mode's number (Fakemote 0.5.1's order).
+POINTER_MODES = ("touchpad", "stick moves", "stick points")
+PULSE = 0.15  # each buzz, and the pause between two
 PULSE_RUMBLE = (200, 200)
 
 
@@ -89,7 +92,9 @@ class Slot:
         self.stopped_since: float | None = 0.0
         self.classic_at: float | None = None  # when to switch a new Fakemote to Classic
         self.combo_auto = False
-        self.pulse_until = 0.0
+        self.pointer = 0  # index in POINTER_MODES
+        self.buzz: list[tuple[float, float]] = []  # (from, to) of each buzz
+        self.buzzing = False
 
     def open(self) -> None:
         if self.node is not None and self.fd is None:
@@ -265,6 +270,7 @@ class Bridge:
         if s.stopped_since is not None:
             if now - s.stopped_since >= FAKEMOTE_RESTART:
                 s.extension = "nunchuk"  # a Fakemote that has just started
+                s.pointer = 0
                 s.classic_at = now + START_CLASSIC_AFTER
             s.stopped_since = None
         if (
@@ -277,13 +283,36 @@ class Bridge:
             if s.combo == "switch_extension":
                 s.extension = "classic" if s.extension == "nunchuk" else "nunchuk"
                 log.info("player %d: %s", s.index + 1, s.extension)
+                buzzes = 1
             else:
-                log.info("player %d: pointer mode changed", s.index + 1)
-            if c is not None and not s.combo_auto:
-                c.rumble(*PULSE_RUMBLE)
-                s.pulse_until = now + PULSE
+                s.pointer = (s.pointer + 1) % len(POINTER_MODES)
+                log.info("player %d: pointer %s", s.index + 1, POINTER_MODES[s.pointer])
+                buzzes = s.pointer + 1
+            if not s.combo_auto:
+                s.buzz = [(now + 2 * k * PULSE, now + (2 * k + 1) * PULSE) for k in range(buzzes)]
         if s.extension != before and c is not None:
             set_leds(c, s.index, self.colour(s))
+
+    def _buzz(self, s: Slot, c: Controller | None, now: float) -> None:
+        """Play s.buzz; then back to the rumble the Wii wants."""
+        if not s.buzz:
+            return
+        on = any(a <= now < b for a, b in s.buzz)
+        if now >= s.buzz[-1][1]:
+            s.buzz, on = [], False
+        if on != s.buzzing:
+            s.buzzing = on
+            if c is not None:
+                c.rumble(*(PULSE_RUMBLE if on else s.rumble))
+
+    def info(self, s: Slot) -> dict:
+        """For the page: what the Wii sees this player as, and its light."""
+        r, g, b = self.colour(s)
+        d = {"light": f"#{r:02x}{g:02x}{b:02x}"}
+        if self.mode == "wii":
+            d["extension"] = s.extension
+            d["pointer"] = POINTER_MODES[s.pointer]
+        return d
 
     def wants_more(self, now: float | None = None) -> bool:
         """Whether the automatic pairing search should run (see AUTO_PAIR_WINDOW)."""
@@ -378,16 +407,13 @@ class Bridge:
                         s.last_report, s.last_sent = body, now
                         sent = pad if s.host_reading else None
                     self._track_fakemote(s, c, sent, now)
-                    if s.pulse_until and now >= s.pulse_until:
-                        s.pulse_until = 0.0
-                        if c is not None:
-                            c.rumble(*s.rumble)  # back to what the Wii wants
+                    self._buzz(s, c, now)
                     out = s.read_output()
                     if out and c is not None:
                         decoded = ds4.decode_output(out)
                         if decoded and decoded[:2] != s.rumble:
                             s.rumble = decoded[:2]
-                            if not s.pulse_until:
+                            if not s.buzz:
                                 c.rumble(*s.rumble)
                 next_tick += TICK
                 delay = next_tick - time.monotonic()

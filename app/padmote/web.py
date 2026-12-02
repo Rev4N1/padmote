@@ -57,7 +57,9 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
         slots = []
         for s in bridge.slots:
             c = ctrls.get(s.controller_id) if s.controller_id else None
-            slots.append({"index": s.index, "controller": c.info() if c else None, "wii_reading": s.host_reading})
+            slots.append(
+                dict(bridge.info(s), index=s.index, controller=c.info() if c else None, wii_reading=s.host_reading)
+            )
         try:
             upd = json.loads((state_dir / "update.json").read_text())
         except (OSError, ValueError):

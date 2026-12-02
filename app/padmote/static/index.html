@@ -107,7 +107,7 @@
   <section>
     <h2>On the Wii</h2>
     <div class="sub"><b>GameCube games</b> (Nintendont): the controllers are GameCube controllers. ✕ A, □ B, ○ X, △ Y, R1/L1 Z, L2/R2 L/R, Options START. <b>PS</b> quits the game.</div>
-    <div class="sub" style="margin-top:6px"><b>Wii games</b> (Fakemote, IOS 252): each controller starts as a <b>Classic Controller</b> (orange light). <b>L1 + Create + R3</b> switches to a <b>Wii Remote + Nunchuk</b> (white light: ✕ A, ○ B, △ 1, □ 2, L1 C, L2 Z) and back, for games that want 1 and 2; it buzzes when it switches. <b>R1 + Options + L3</b> changes how the right stick or touchpad aims the pointer. HOME is PS. A purple light means GameCube mode. For games that want a shake, give <b>Shake</b> a button under <i>Buttons</i> (a DualSense shakes for real).</div>
+    <div class="sub" style="margin-top:6px"><b>Wii games</b> (Fakemote, IOS 252): each controller starts as a <b>Classic Controller</b> (orange light). <b>L1 + Create + R3</b> switches to a <b>Wii Remote + Nunchuk</b> (white light: ✕ A, ○ B, △ 1, □ 2, L1 C, L2 Z) and back, for games that want 1 and 2; it buzzes when it switches. <b>R1 + Options + L3</b> changes how the pointer is aimed and buzzes the new mode's number: 1 touchpad, 2 right stick moves it, 3 right stick points. Each player's current mode is shown above. HOME is PS. A purple light means GameCube mode. For games that want a shake, give <b>Shake</b> a button under <i>Buttons</i> (a DualSense shakes for real).</div>
   </section>
 </main>
 
@@ -132,9 +132,13 @@ function renderSlots() {
     const c = s.controller;
     const row = document.createElement("div");
     row.className = "row";
-    row.innerHTML = `<span class="dot" style="background:${COLOURS[i]}"></span>
+    const as = !s.extension ? "GameCube controller"
+      : s.wii_reading ? (s.extension === "classic" ? "Classic Controller" : "Wii Remote + Nunchuk") + " · pointer: " + s.pointer
+      : "";
+    row.innerHTML = `<span class="dot" style="background:${s.light || COLOURS[i]}"></span>
       <div class="grow"><div class="name">Player ${i + 1}: ${c ? esc(c.name) : "<span class='sub'>empty</span>"}</div>
-      <div class="sub">${c ? esc(c.model) + (c.motion ? " · motion" : "") + (c.touchpad ? " · touchpad" : "") : "Pair or turn on a controller"}</div></div>`;
+      <div class="sub">${c ? esc(c.model) + (c.motion ? " · motion" : "") + (c.touchpad ? " · touchpad" : "") : "Pair or turn on a controller"}</div>
+      ${as ? `<div class="sub">On the Wii: ${esc(as)}</div>` : ""}</div>`;
     if (c) {
       const b = document.createElement("button"); b.textContent = "Buttons"; b.onclick = () => openRemap(c.id); row.appendChild(b);
     }
