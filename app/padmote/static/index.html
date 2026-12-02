@@ -166,6 +166,7 @@ function renderSettings() {
   let t = "Checks GitHub every day.";
   if (u.update_available) t = `Version ${u.latest} is available.`;
   else if (u.latest) t = `Up to date (latest ${u.latest}).`;
+  else if (u.error) t = "Couldn't reach GitHub last time (no internet?): it tries again every 30 minutes.";
   if (u.fakemote_latest) t += ` Fakemote (Wii side): latest ${u.fakemote_latest} — update it on the Wii if yours is older.`;
   $("update-info").textContent = t;
 }

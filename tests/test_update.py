@@ -61,7 +61,9 @@ def test_waits_for_nobody_playing_and_a_day(tmp_path, monkeypatch):
     monkeypatch.setattr(update, "playing", lambda: True)
     assert update.run() == 0 and calls == []  # never checked, but someone plays
     monkeypatch.setattr(update, "playing", lambda: False)
-    (tmp_path / "update.json").write_text(_json.dumps({"checked_at": update.time.time()}))
+    (tmp_path / "update.json").write_text(_json.dumps({"checked_at": update.time.time(), "error": "offline"}))
+    assert update.due()  # the last check failed: try again now
+    (tmp_path / "update.json").write_text(_json.dumps({"checked_at": update.time.time(), "latest": "1.0.0"}))
     assert update.run() == 0 and calls == []  # checked recently
     (tmp_path / "update-now").touch()
     monkeypatch.setattr(update, "playing", lambda: True)

@@ -164,8 +164,8 @@ Classic Controller or Nunchuk per player.
 - **The Wii freezes when you quit a GameCube game:** that's Nintendont going
   back to USB Loader GX, with or without padmote (it happens with a Wii Remote
   + Nunchuk too). The fix others report: in USB Loader GX, set *Settings →
-  Loader Settings → Return to* to an installed channel (the USB Loader GX
-  forwarder channel, or the Homebrew Channel) instead of leaving it empty.
+  Global Settings → Loader Settings → Return to* to **Homebrew Channel** (or
+  another installed channel) instead of leaving it empty.
 - **USB Loader GX stays on a black screen at start:** start it a few seconds
   after turning the Wii on, once the Pi has connected (seen once, when the Pi
   connected while GX was starting).

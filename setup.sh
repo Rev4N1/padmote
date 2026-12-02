@@ -185,7 +185,7 @@ EOF
     ok "home Wi-Fi if set, else its own: padmote / padmote123, page at http://10.42.0.1"
 }
 
-# ---- gadget: the Pi's USB port becomes DualShock 4 controllers -----
+# ---- gadget: the Pi's USB port becomes a Wii controller device ---
 phase_gadget() {
     hdr "USB gadget"
     before=$(md5sum < "$CFG")
@@ -222,7 +222,7 @@ EOF
         sed -i 's/ *modules-load=dwc2,g_[a-z_]*//' /boot/firmware/cmdline.txt
         NEED_REBOOT=1
     fi
-    ok "USB port = DualShock 4 controller(s) for the Wii"
+    ok "USB port = a GameCube adapter or DualShock 4s for the Wii (mode on the page)"
 }
 
 # ---- bluetooth: where the controllers connect ----------------------
@@ -270,9 +270,9 @@ phase_app() {
     for u in padmote.service padmote-update.service padmote-update.timer; do
         install -m 644 "$APP_ROOT/current/systemd/$u" "/etc/systemd/system/$u"
     done
+    systemctl daemon-reload
     systemctl enable padmote.service padmote-update.timer >/dev/null 2>&1 \
         || die "couldn't enable padmote at boot"
-    systemctl daemon-reload
     if [ "$NEED_REBOOT" = 0 ]; then
         systemctl restart padmote.service padmote-update.timer \
             || die "padmote didn't start (journalctl -u padmote)"

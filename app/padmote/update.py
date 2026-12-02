@@ -1,4 +1,4 @@
-"""Self-update from GitHub Releases, run daily by padmote-update.timer.
+"""Self-update from GitHub Releases, through padmote-update.timer.
 
 A release has padmote-<version>.tar.gz and SHA256SUMS. The new version is
 unpacked next to the running one in /opt/padmote/releases/, `current` is
@@ -186,12 +186,16 @@ def playing(status_url: str = STATUS_URL) -> bool:
 
 
 def due(now: float | None = None) -> bool:
-    """A day since the last GitHub check (update.json), or never checked."""
+    """A day since the last successful GitHub check (update.json). A failed
+    one (no internet: on the hotspot, router down) doesn't count, so the next
+    timer run tries again instead of waiting a day."""
     try:
-        last = json.loads((STATE / "update.json").read_text()).get("checked_at", 0)
+        last = json.loads((STATE / "update.json").read_text())
     except (OSError, ValueError):
         return True
-    return (time.time() if now is None else now) - last >= CHECK_EVERY
+    if not isinstance(last, dict) or "latest" not in last:
+        return True
+    return (time.time() if now is None else now) - last.get("checked_at", 0) >= CHECK_EVERY
 
 
 def run() -> int:
