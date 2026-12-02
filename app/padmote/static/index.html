@@ -67,7 +67,7 @@
 
   <section id="remap" class="hidden">
     <h2>Buttons: <span id="remap-name"></span></h2>
-    <div class="sub">Tap a Wii button, then press what you want on the controller. Changes apply to every controller of this model.</div>
+    <div class="sub">Tap a Wii button, then press what you want on the controller. Changes apply to every controller of this model. Wii names: as a Classic Controller · as a Wii Remote + Nunchuk.</div>
     <div class="sticks"><div class="stick"><i id="ls"></i></div><div class="stick"><i id="rs"></i></div><div class="grow" id="live-buttons"></div></div>
     <div class="binds" id="binds"></div>
     <div style="margin-top:10px;display:flex;gap:8px">
@@ -107,7 +107,7 @@
   <section>
     <h2>On the Wii</h2>
     <div class="sub"><b>GameCube games</b> (Nintendont): the controllers are GameCube controllers. ✕ A, □ B, ○ X, △ Y, R1/L1 Z, L2/R2 L/R, Options START. <b>PS</b> quits the game.</div>
-    <div class="sub" style="margin-top:6px"><b>Wii games</b> (Fakemote, IOS 252): Classic Controller by default. <b>L1 + L3</b> switches to Wii Remote + Nunchuk, <b>R1 + R3</b> changes how the right stick or touchpad aims the pointer. HOME is PS. For games that want a shake, give <b>Shake</b> a button under <i>Buttons</i> (a DualSense shakes for real).</div>
+    <div class="sub" style="margin-top:6px"><b>Wii games</b> (Fakemote, IOS 252): each controller starts as a <b>Wii Remote + Nunchuk</b> (white light: ✕ A, ○ B, △ 1, □ 2, L1 C, L2 Z). <b>L1 + L3</b> switches to a <b>Classic Controller</b> (orange light) and back; it buzzes when it switches. <b>R1 + R3</b> changes how the right stick or touchpad aims the pointer. HOME is PS. A purple light means GameCube mode. For games that want a shake, give <b>Shake</b> a button under <i>Buttons</i> (a DualSense shakes for real).</div>
   </section>
 </main>
 
@@ -214,7 +214,7 @@ function renderRemap() {
   const p = remap.profile;
   const rows = [
     ...remap.targets.filter(t => !["l2", "r2"].includes(t.id)).map(t => ({...t, axis: false})),
-    {id: "l2", label: "ZL (trigger)", axis: true}, {id: "r2", label: "ZR (trigger)", axis: true},
+    {id: "l2", label: "ZL · Z (trigger)", axis: true}, {id: "r2", label: "ZR · — (trigger)", axis: true},
     ...remap.axes.filter(a => !["l2", "r2"].includes(a.id)).map(a => ({...a, axis: true})),
   ];
   rows.forEach(t => {

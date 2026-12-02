@@ -123,18 +123,30 @@ GameCube controllers are plugged in).
 | PS | quit the game (Nintendont) |
 
 **Wii mode** - Wii games through Fakemote (Game IOS 252): a Wii Remote with a
-Classic Controller or Nunchuk per player.
+Nunchuk or a Classic Controller per player. Every controller starts as a Wii
+Remote + Nunchuk each time a game starts; **L1 + L3** switches to Classic
+Controller and back. In Classic mode the Wii Remote's own buttons (A, B, 1, 2)
+aren't sent at all (Fakemote), so a game that asks for 1 or 2 needs Wii Remote
++ Nunchuk mode: △ is 1, □ is 2.
 
-| DualSense | Classic Controller | Wii Remote + Nunchuk |
+| DualSense | Wii Remote + Nunchuk | Classic Controller |
 |---|---|---|
-| ✕ / ○ / □ / △ | B / A / Y / X | A / B / 2 / 1 |
-| L1 / R1 | L / R | C / Z |
-| L2 / R2 | ZL / ZR | - |
+| ✕ / ○ / □ / △ | A / B / 2 / 1 | B / A / Y / X |
+| Touchpad click | A | A |
+| L1 / L2 | C / Z | L / ZL |
+| R1 / R2 | - | R / ZR |
 | Create / Options | − / + | − / + |
 | PS | HOME | HOME |
-| Sticks | Left / right stick | Nunchuk stick / pointer |
-| **L1 + L3** | switch to Nunchuk | switch to Classic |
-| **R1 + R3** | pointer: touchpad, or right stick | |
+| Sticks | Nunchuk stick / pointer | Left / right stick |
+| **L1 + L3** | switch to Classic | switch to Nunchuk |
+| **R1 + R3** | pointer: touchpad, right stick (moves), right stick (points) | |
+
+**The light bar** says what the controller is right now: **white** Wii Remote
++ Nunchuk, **orange** Classic Controller, **purple** GameCube mode. It buzzes
+briefly when L1 + L3 switches. The player number is on the DualSense's small
+white lights (a DualShock 4 has none). padmote follows Fakemote's switch from
+the buttons it sends, so it can't know about a switch made with a real Wii
+Remote.
 
 ## Limits
 

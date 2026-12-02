@@ -40,22 +40,23 @@ SHAKE = "shake"
 TARGETS = BUTTONS + tuple(MACROS) + (SHAKE,)
 AXES = ("lx", "ly", "rx", "ry", "l2", "r2")
 
-# What each DS4 button becomes on the Wii, with Fakemote's mapping.
+# What each DS4 button becomes on the Wii, with Fakemote 0.5.1's mapping:
+# as a Classic Controller (orange light) · as a Wii Remote + Nunchuk (white).
 WII_LABELS = {
-    "cross": "B",
-    "circle": "A",
-    "square": "Y",
-    "triangle": "X",
-    "l1": "L",
-    "r1": "R",
-    "l2": "ZL",
-    "r2": "ZR",
+    "cross": "B · A",
+    "circle": "A · B",
+    "square": "Y · 2",
+    "triangle": "X · 1",
+    "l1": "L · C",
+    "r1": "R · —",
+    "l2": "ZL · Z",
+    "r2": "ZR · —",
     "share": "−",
     "options": "+",
-    "l3": "HOME",
-    "r3": "R3 (pointer combo)",
-    "ps": "PS (unused)",
-    "touchpad": "Touchpad click",
+    "l3": "L3 (with L1: Classic ⇄ Nunchuk)",
+    "r3": "R3 (with R1: pointer mode)",
+    "ps": "HOME",
+    "touchpad": "Touchpad click: A",
     "up": "D-pad up",
     "down": "D-pad down",
     "left": "D-pad left",

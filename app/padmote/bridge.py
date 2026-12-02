@@ -36,8 +36,22 @@ SHRINK_AFTER = 15.0
 # page works any time.
 AUTO_PAIR_WINDOW = 180.0
 
-# Light bar per player, the same colours Fakemote sets: blue, red, green, pink.
-PLAYER_COLOURS = [(0, 0, 255), (255, 0, 0), (0, 255, 0), (255, 0, 255)]
+# The light bar shows what the controller is on the Wii right now; the
+# player number is on the DualSense's white lights.
+COLOURS = {
+    "gamecube": (90, 0, 255),  # purple: a GameCube controller (Nintendont)
+    "nunchuk": (255, 255, 255),  # white: a Wii Remote + Nunchuk (Fakemote)
+    "classic": (255, 70, 0),  # orange: a Classic Controller (Fakemote)
+}
+# Fakemote 0.5.1 starts every controller as a Wii Remote + Nunchuk and
+# toggles to Classic Controller and back each time L1 + L3 go down together.
+# padmote can't ask Fakemote, so it follows the same rule on the reports it
+# sends. Fakemote starts over when the Wii loads it again (a game starting),
+# which padmote sees as the Wii not reading the DS4 for a moment.
+EXTENSION_COMBO = {"l1", "l3"}
+FAKEMOTE_RESTART = 1.0  # seconds the Wii stopped reading: Fakemote starts over
+PULSE = 0.2  # a short rumble when the controller type changes
+PULSE_RUMBLE = (200, 200)
 
 
 class Slot:
@@ -51,6 +65,10 @@ class Slot:
         self.counter = 0
         self.rumble = (0, 0)
         self.host_reading = False
+        self.extension = "nunchuk"  # Wii mode: what Fakemote makes of this DS4
+        self.combo_down = False
+        self.stopped_since: float | None = None
+        self.pulse_until = 0.0
 
     def open(self) -> None:
         if self.node is not None and self.fd is None:
@@ -138,7 +156,7 @@ class Bridge:
             if s.controller_id is None and waiting:
                 c = waiting.pop(0)
                 s.controller_id = c.id
-                set_player_leds(c, s.index)
+                set_leds(c, s.index, self.colour(s))
 
     def swap(self, a: int, b: int) -> None:
         sa, sb = self.slots[a], self.slots[b]
@@ -146,7 +164,10 @@ class Bridge:
         for s in (sa, sb):
             c = self.manager.controllers.get(s.controller_id) if s.controller_id else None
             if c:
-                set_player_leds(c, s.index)
+                set_leds(c, s.index, self.colour(s))
+
+    def colour(self, s: Slot) -> tuple[int, int, int]:
+        return COLOURS["gamecube"] if self.mode == "gamecube" else COLOURS[s.extension]
 
     def slot_of(self, controller_id: str) -> int | None:
         for s in self.slots:
@@ -183,6 +204,29 @@ class Bridge:
                 self.on_mode_switch()
         else:
             self._combo_since.pop(c.id, None)
+
+    def _track_extension(self, s: Slot, c: Controller | None, pad: ds4.PadState, now: float) -> None:
+        """Wii mode: follow Fakemote's Wii Remote + Nunchuk / Classic Controller
+        switch (see EXTENSION_COMBO), shown on the light bar."""
+        before = s.extension
+        if not s.host_reading:
+            if s.stopped_since is None:
+                s.stopped_since = now
+            s.combo_down = False
+            return
+        if s.stopped_since is not None:
+            if now - s.stopped_since >= FAKEMOTE_RESTART:
+                s.extension = "nunchuk"
+            s.stopped_since = None
+        down = c is not None and pad.buttons >= EXTENSION_COMBO
+        if down and not s.combo_down:
+            s.extension = "classic" if s.extension == "nunchuk" else "nunchuk"
+            log.info("player %d: %s", s.index + 1, s.extension)
+        s.combo_down = down
+        if s.extension != before and c is not None:
+            set_leds(c, s.index, self.colour(s))
+            c.rumble(*PULSE_RUMBLE)
+            s.pulse_until = now + PULSE
 
     def wants_more(self, now: float | None = None) -> bool:
         """Whether the automatic pairing search should run (see AUTO_PAIR_WINDOW)."""
@@ -272,12 +316,18 @@ class Bridge:
                         s.counter = (s.counter + 1) & 0xFFFF
                         s.send(ds4.encode(pad, s.counter, ds4.timestamp_now()))
                         s.last_report, s.last_sent = body, now
+                    self._track_extension(s, c, pad, now)
+                    if s.pulse_until and now >= s.pulse_until:
+                        s.pulse_until = 0.0
+                        if c is not None:
+                            c.rumble(*s.rumble)  # back to what the Wii wants
                     out = s.read_output()
                     if out and c is not None:
                         decoded = ds4.decode_output(out)
                         if decoded and decoded[:2] != s.rumble:
                             s.rumble = decoded[:2]
-                            c.rumble(*s.rumble)
+                            if not s.pulse_until:
+                                c.rumble(*s.rumble)
                 next_tick += TICK
                 delay = next_tick - time.monotonic()
                 if delay < -0.1:  # fell far behind (suspend, load): don't burst
@@ -291,7 +341,7 @@ class Bridge:
                 self.port.close()
 
 
-def set_player_leds(c: Controller, index: int) -> None:
+def set_leds(c: Controller, index: int, colour: tuple[int, int, int]) -> None:
     """Light bar colour and player number, on controllers that have them
     (DualSense, DualShock 4). Best effort: other controllers just keep theirs."""
     try:
@@ -300,7 +350,7 @@ def set_player_leds(c: Controller, index: int) -> None:
         leds = hid / "leds"
         if not leds.is_dir():
             return
-        r, g, b = PLAYER_COLOURS[index % len(PLAYER_COLOURS)]
+        r, g, b = colour
         for led in leds.iterdir():
             name = led.name
             if name.endswith(":rgb:indicator"):
