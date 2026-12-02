@@ -52,9 +52,17 @@ COLOURS = {
 # combo (or a remapped button), however long that is held: in exactly one
 # report the Wii reads, then let go. That way padmote knows every switch
 # Fakemote makes. padmote wants Classic Controller first, so a moment after
-# Fakemote starts it switches once by itself. Fakemote starts over when
-# the Wii loads it again (a game starting), which padmote sees as the Wii not
-# reading the DS4 for a moment.
+# Fakemote starts it switches once by itself.
+#
+# Fakemote starts over (Nunchuk, pointer 1) whenever its Wii Remote connects:
+# a game starting, or after Reconnect in the HOME menu, when it drops the
+# Wii Remote and connects it again a second later. Each time, it turns the
+# DS4's light off (or isn't running at all) and, once the game sets the player
+# lights, on again. padmote reads that from the light bar colour Fakemote
+# sends: off for a second or more, then on = a Fakemote that has just started.
+# (Off-and-on light blinks a game makes are shorter.) Fakemote starts over when
+# the Wii loads it again too, which padmote sees as the Wii not reading the
+# DS4 for a moment: that counts as its light being off.
 FAKEMOTE_COMBOS = {
     # request: (what you press, what Fakemote gets)
     "switch_extension": ({"l1", "share", "r3"}, {"l1", "l3"}),
@@ -62,7 +70,7 @@ FAKEMOTE_COMBOS = {
 }
 COMBO_GIVE_UP = 0.5  # the Wii didn't read the combo in this long (not playing): drop it
 COMBO_GAP = 0.15  # after a combo, this long without one before the next
-FAKEMOTE_RESTART = 1.0  # seconds the Wii stopped reading: Fakemote starts over
+FAKEMOTE_RESTART = 1.0  # seconds Fakemote's light was off (or the Wii not reading): it starts over
 START_CLASSIC_AFTER = 1.0  # seconds after Fakemote starts: switch it to Classic
 # A combo that reached the Wii buzzes: once for Classic/Nunchuk; for the
 # pointer, as many times as the mode's number (Fakemote 0.5.1's order).
@@ -90,6 +98,7 @@ class Slot:
         # The Wii not reading since then (0: since padmote started, so the
         # first read is a Fakemote that has just started).
         self.stopped_since: float | None = 0.0
+        self.dark_since: float | None = 0.0  # Fakemote's light for this DS4 off since then
         self.classic_at: float | None = None  # when to switch a new Fakemote to Classic
         self.combo_auto = False
         self.pointer = 0  # index in POINTER_MODES
@@ -268,10 +277,8 @@ class Bridge:
                 s.stopped_since = now
             return
         if s.stopped_since is not None:
-            if now - s.stopped_since >= FAKEMOTE_RESTART:
-                s.extension = "nunchuk"  # a Fakemote that has just started
-                s.pointer = 0
-                s.classic_at = now + START_CLASSIC_AFTER
+            if now - s.stopped_since >= FAKEMOTE_RESTART and s.dark_since is None:
+                s.dark_since = s.stopped_since  # no Fakemote, no light
             s.stopped_since = None
         if (
             sent is not None
@@ -292,6 +299,21 @@ class Bridge:
                 s.buzz = [(now + 2 * k * PULSE, now + (2 * k + 1) * PULSE) for k in range(buzzes)]
         if s.extension != before and c is not None:
             set_leds(c, s.index, self.colour(s))
+
+    def _fakemote_light(self, s: Slot, c: Controller | None, rgb: tuple[int, int, int], now: float) -> None:
+        """The light bar colour Fakemote sets: on again after a second or more
+        off means it has just (re)connected its Wii Remote (see the top)."""
+        if rgb == (0, 0, 0):
+            if s.dark_since is None:
+                s.dark_since = now
+            return
+        if s.dark_since is not None and now - s.dark_since >= FAKEMOTE_RESTART:
+            log.info("player %d: Fakemote connected, Nunchuk first", s.index + 1)
+            s.extension, s.pointer = "nunchuk", 0
+            s.classic_at = now + START_CLASSIC_AFTER
+            if c is not None:
+                set_leds(c, s.index, self.colour(s))
+        s.dark_since = None
 
     def _buzz(self, s: Slot, c: Controller | None, now: float) -> None:
         """Play s.buzz; then back to the rumble the Wii wants."""
@@ -409,12 +431,13 @@ class Bridge:
                     self._track_fakemote(s, c, sent, now)
                     self._buzz(s, c, now)
                     out = s.read_output()
-                    if out and c is not None:
-                        decoded = ds4.decode_output(out)
-                        if decoded and decoded[:2] != s.rumble:
-                            s.rumble = decoded[:2]
-                            if not s.buzz:
-                                c.rumble(*s.rumble)
+                    decoded = ds4.decode_output(out) if out else None
+                    if decoded:
+                        self._fakemote_light(s, c, decoded[2], now)
+                    if decoded and c is not None and decoded[:2] != s.rumble:
+                        s.rumble = decoded[:2]
+                        if not s.buzz:
+                            c.rumble(*s.rumble)
                 next_tick += TICK
                 delay = next_tick - time.monotonic()
                 if delay < -0.1:  # fell far behind (suspend, load): don't burst

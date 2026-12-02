@@ -153,7 +153,12 @@ the other two as well. Holding any button for a game works as usual.
 **Buzzes** confirm a combo: one for Classic ⇄ Nunchuk; for the pointer, the
 new mode's number: **1** touchpad, **2** right stick moves the pointer (like a
 mouse), **3** right stick points (centred when you let go). Every game starts
-on 1. The page shows each player's current type and pointer mode too. The player number is on the DualSense's small
+on 1. The page shows each player's current type and pointer mode too.
+
+**Reconnect** (HOME menu → Wii Remote Settings → Reconnect) drops Fakemote's
+Wii Remotes; a second later they connect again by themselves, starting over
+like at the start of a game: padmote switches them back to Classic Controller
+and pointer mode 1. The console's SYNC button doesn't touch them. The player number is on the DualSense's small
 white lights (a DualShock 4 has none). padmote makes every switch itself, so
 the light stays right; white outside games is normal (no Fakemote running).
 

@@ -37,14 +37,15 @@ def test_starts_classic_and_switches_once_per_press(tmp_path, monkeypatch):
     br = b.Bridge(Store(tmp_path), FakeManager(), [None])
     s, c = br.slots[0], FakeController()
 
-    # The Wii starts reading (a game loaded Fakemote): Nunchuk, then padmote
-    # switches it to Classic by itself, without a buzz.
+    # A game loads Fakemote: the Wii starts reading, then sets the player
+    # light. padmote switches the new Fakemote to Classic, without a buzz.
     assert step(br, s, c, [], 100.0) == set()
+    br._fakemote_light(s, c, (0, 0, 32), 100.2)
     assert s.extension == "nunchuk"
     assert step(br, s, c, [], 100.5) == set()
-    assert step(br, s, c, [], 101.0) == {"l1", "l3"}
+    assert step(br, s, c, [], 101.2) == {"l1", "l3"}
     assert s.extension == "classic" and lights[-1] == b.COLOURS["classic"] and not s.buzz
-    assert step(br, s, c, [], 101.004) == set()  # let go after one report
+    assert step(br, s, c, [], 101.204) == set()  # let go after one report
 
     # L1 + L3 by hand never reaches Fakemote.
     assert step(br, s, c, ["l1", "l3"], 102.0) == {"l1"}
@@ -68,11 +69,29 @@ def test_starts_classic_and_switches_once_per_press(tmp_path, monkeypatch):
     assert b.POINTER_MODES[s.pointer] == "stick moves" and len(s.buzz) == 2  # mode 2: two buzzes
     assert br.info(s) == {"light": "#ffffff", "extension": "nunchuk", "pointer": "stick moves"}
 
-    # A game starting reloads Fakemote: Nunchuk, then Classic again.
-    step(br, s, c, [], 110.0, reading=False)
-    step(br, s, c, [], 112.0)
+    # A game blinking the player light: nothing happens.
+    br._fakemote_light(s, c, (0, 0, 0), 107.0)
+    br._fakemote_light(s, c, (0, 0, 32), 107.5)
+    assert s.extension == "nunchuk" and s.pointer == 1
+
+    # Reconnect in the HOME menu: Fakemote drops its Wii Remote (light off) and
+    # connects it again a second later as a Nunchuk: Classic again.
+    step(br, s, c, ["l1", "share", "r3"], 108.0)
+    step(br, s, c, [], 108.5)
+    assert s.extension == "classic"
+    br._fakemote_light(s, c, (0, 0, 0), 109.0)
+    step(br, s, c, [], 109.5)
+    br._fakemote_light(s, c, (0, 0, 32), 110.5)
     assert s.extension == "nunchuk" and s.pointer == 0
-    assert step(br, s, c, [], 113.0) == {"l1", "l3"} and s.extension == "classic"
+    assert step(br, s, c, [], 111.5) == {"l1", "l3"} and s.extension == "classic"
+
+    # A game starting reloads Fakemote: the Wii stops reading, then its light comes on.
+    step(br, s, c, [], 112.0)
+    step(br, s, c, [], 120.0, reading=False)
+    step(br, s, c, [], 125.0)
+    br._fakemote_light(s, c, (32, 0, 0), 126.0)
+    assert s.extension == "nunchuk"
+    assert step(br, s, c, [], 127.0) == {"l1", "l3"} and s.extension == "classic"
 
 
 def test_remapped_button_switches(tmp_path, monkeypatch):
