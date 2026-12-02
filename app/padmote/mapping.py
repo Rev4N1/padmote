@@ -300,6 +300,32 @@ def to_pad(raw: RawState, profile: Profile, now: float | None = None) -> PadStat
     return pad
 
 
+# Fakemote's touchpad pointer, measured on a Wii with the sensor bar set to
+# "Above TV": the top of the touchpad lands a bit above the middle of the
+# screen and its middle at the bottom (screen = 0.4 + 1.2 * touch). This
+# undoes that, so the whole touchpad covers the whole screen.
+ABOVE_OFFSET = 0.4
+ABOVE_SCALE = 1.2
+NUDGE_LIMIT = 0.5
+
+
+def aim(touches: tuple, above: bool, nudge: float = 0.0) -> tuple:
+    """Touch positions adjusted for where Fakemote puts the pointer.
+    nudge moves it: negative = higher, in touchpad heights."""
+    if not above and not nudge:
+        return touches
+    out = []
+    for t in touches:
+        if t is None:
+            out.append(None)
+            continue
+        x, y = t
+        if above:
+            y = (y - ABOVE_OFFSET) / ABOVE_SCALE
+        out.append((x, max(-1.0, min(1.0, y + nudge))))
+    return tuple(out)
+
+
 def capture_button(before: set[str], after: set[str]) -> str | None:
     """The input that was just pressed, comparing two active_inputs() sets."""
     new = sorted(after - before)

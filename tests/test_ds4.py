@@ -116,3 +116,20 @@ def test_descriptor_report_sizes():
     assert totals[(1, "in")] == 63 * 8  # + report id = 64 bytes
     assert totals[(5, "out")] == 31 * 8  # + report id = 32 bytes
     assert ds4.report_descriptor()[-1] == 0xC0
+
+
+def fakemote_y(report: bytes) -> int:
+    """What Fakemote's DS4 driver stores for finger 1's y: s16(y * 0x7fff / 940)."""
+    f = report[35:39]
+    row = (f[2] >> 4) | (f[3] << 4)
+    v = row * 0x7FFF // 940
+    return v - 0x10000 if v >= 0x8000 else v
+
+
+def test_touch_above_the_top_edge_wraps_to_negative_in_fakemote():
+    assert fakemote_y(encode(PadState(touches=((0.5, 0.0), None)), 0)) == 0
+    for want in (-0.05, -0.33, -0.6, -1.0):
+        got = fakemote_y(encode(PadState(touches=((0.5, want), None)), 0)) / 0x7FFF
+        assert got < 0 and abs(got - want) < 0.002, (want, got)
+    # Further up never wraps back round to the bottom.
+    assert fakemote_y(encode(PadState(touches=((0.5, -5.0), None)), 0)) < 0

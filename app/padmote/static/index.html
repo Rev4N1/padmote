@@ -81,6 +81,10 @@
     <h2>Settings</h2>
     <div class="row"><div class="grow">Players the Wii sees<div class="sub">Changing this restarts padmote for a few seconds.</div></div>
       <select id="pads"><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
+    <div class="row"><div class="grow">Sensor bar above the TV<div class="sub">Turn on if your Wii's Sensor Bar Position is "Above TV" and the touchpad can't reach the top of the screen.</div></div>
+      <input type="checkbox" id="aim-above" style="width:24px;height:24px"></div>
+    <div class="row"><div class="grow">Touchpad aim<div class="sub" id="aim-info"></div></div>
+      <button id="aim-up">Higher</button> <button id="aim-down">Lower</button></div>
     <div class="row"><div class="grow">Updates<div class="sub" id="update-info"></div></div>
       <button id="update">Update now</button></div>
     <div class="msg" id="settings-msg"></div>
@@ -155,6 +159,10 @@ function renderPairing() {
 
 function renderSettings() {
   if (document.activeElement !== $("pads")) $("pads").value = String(status.pads);
+  $("aim-above").checked = !!status.aim_above;
+  const n = Math.round((status.aim_nudge || 0) * 100);
+  $("aim-info").textContent = n === 0 ? "Centred. Use Higher/Lower if the pointer sits off where your finger is."
+    : `Moved ${Math.abs(n)}% ${n < 0 ? "higher" : "lower"}.`;
   const u = status.update || {};
   let t = "Checks GitHub every day.";
   if (u.update_available) t = `Version ${u.latest} is available.`;
@@ -265,6 +273,13 @@ $("pads").onchange = async (e) => {
   $("settings-msg").textContent = "Restarting…";
   setTimeout(() => { $("settings-msg").textContent = ""; refresh(); }, 6000);
 };
+$("aim-above").onchange = async (e) => { await api("/api/settings", {aim_above: e.target.checked}); refresh(); };
+async function nudgeAim(step) {
+  const n = Math.max(-0.5, Math.min(0.5, Math.round(((status.aim_nudge || 0) + step) * 100) / 100));
+  await api("/api/settings", {aim_nudge: n}); refresh();
+}
+$("aim-up").onclick = () => nudgeAim(-0.05);
+$("aim-down").onclick = () => nudgeAim(0.05);
 $("update").onclick = async () => {
   await api("/api/update", {});
   $("settings-msg").textContent = "Checking GitHub… if there's a new version, padmote restarts with it in a minute.";

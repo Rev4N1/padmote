@@ -13,7 +13,7 @@ from pathlib import Path
 from .mapping import Profile
 
 DEFAULT_DIR = Path(os.environ.get("PADMOTE_STATE", "/var/lib/padmote"))
-DEFAULT_SETTINGS = {"pads": 1}
+DEFAULT_SETTINGS = {"pads": 1, "aim_above": False, "aim_nudge": 0.0}
 
 
 def _read(path: Path, default):
@@ -52,6 +52,11 @@ class Store:
         pads = s.get("pads")
         if not isinstance(pads, int) or not 1 <= pads <= 4:
             s["pads"] = DEFAULT_SETTINGS["pads"]
+        if not isinstance(s.get("aim_above"), bool):
+            s["aim_above"] = DEFAULT_SETTINGS["aim_above"]
+        nudge = s.get("aim_nudge")
+        if not isinstance(nudge, (int, float)) or isinstance(nudge, bool) or not -0.5 <= nudge <= 0.5:
+            s["aim_nudge"] = DEFAULT_SETTINGS["aim_nudge"]
         return s
 
     def save_settings(self, **changes) -> dict:

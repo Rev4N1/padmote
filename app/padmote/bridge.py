@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import ds4
 from .controllers import Controller, ControllerManager
-from .mapping import Profile, default_profile, to_pad
+from .mapping import Profile, aim, default_profile, to_pad
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -77,6 +77,12 @@ class Bridge:
         self.profiles: dict[str, Profile] = {}
         self.capturing: set[str] = set()  # controllers whose input goes to the remap page only
         self.usb_error = ""  # why the USB side isn't working, shown on the page
+        self.load_aim()
+
+    def load_aim(self) -> None:
+        """Touchpad pointer correction (settings aim_above, aim_nudge)."""
+        s = self.store.settings()
+        self.aim_above, self.aim_nudge = s["aim_above"], float(s["aim_nudge"])
 
     # ---- players ----------------------------------------------------
     def assign(self) -> None:
@@ -125,7 +131,9 @@ class Bridge:
         self.store.delete_profile(model)
 
     def pad_state(self, c: Controller) -> ds4.PadState:
-        return to_pad(c.raw, self.profile_for(c))
+        pad = to_pad(c.raw, self.profile_for(c))
+        pad.touches = aim(pad.touches, self.aim_above, self.aim_nudge)
+        return pad
 
     # ---- the loop ---------------------------------------------------
     async def run(self) -> None:

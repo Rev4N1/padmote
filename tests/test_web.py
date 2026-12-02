@@ -150,3 +150,17 @@ async def test_index_served(aiohttp_client, tmp_path):
     client = await aiohttp_client(app)
     r = await client.get("/")
     assert r.status == 200 and "padmote" in await r.text()
+
+
+async def test_aim_settings_apply_without_restart(aiohttp_client, tmp_path):
+    app, bridge, _, _, restarted = make(tmp_path)
+    client = await aiohttp_client(app)
+    assert (await client.post("/api/settings", json={"aim_nudge": 3})).status == 400
+    assert (await client.post("/api/settings", json={"aim_above": "yes"})).status == 400
+    r = await client.post("/api/settings", json={"aim_above": True, "aim_nudge": -0.05})
+    assert (await r.json())["ok"]
+    assert bridge.aim_above and bridge.aim_nudge == -0.05 and not restarted
+    data = await (await client.get("/api/status")).json()
+    assert data["aim_above"] is True and data["aim_nudge"] == -0.05
+    s = Store(tmp_path).settings()
+    assert s["aim_above"] is True and s["pads"] == 1

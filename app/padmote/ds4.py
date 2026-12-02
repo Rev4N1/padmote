@@ -86,7 +86,8 @@ class PadState:
     buttons: set[str] = field(default_factory=set)
     accel: tuple[float, float, float] = (0.0, 1.0, 0.0)  # in g; 1 g down = resting flat
     gyro: tuple[float, float, float] = (0.0, 0.0, 0.0)  # raw DS4 units
-    # Up to two touches, each (x, y) in 0.0-1.0, or None.
+    # Up to two touches, each (x, y) in 0.0-1.0 (y may go below 0: above the
+    # top edge, see _touch_row), or None.
     touches: tuple[tuple[float, float] | None, tuple[float, float] | None] = (None, None)
 
 
@@ -107,11 +108,28 @@ def _bits(buttons: set[str], table: dict[str, int]) -> int:
     return out
 
 
+# Fakemote's DS4 driver turns y into a signed 16-bit value, y * 0x7fff / 940.
+# Rows past the bottom edge (941-1880) wrap to negative values there, which
+# put the pointer above the top edge: how padmote reaches the top of the
+# screen when Fakemote's own aim falls short (aim settings, mapping.aim).
+FM_TOUCH_H = 940
+FM_TOUCH_RES = 0x7FFF
+
+
+def _touch_row(y: float) -> int:
+    """Touch row for y in -1.0..1.0, where below 0 means above the top edge."""
+    if y >= 0:
+        return _clamp(y * (TOUCH_H - 1), 0, TOUCH_H - 1)
+    want = max(-FM_TOUCH_RES, int(round(y * FM_TOUCH_RES)))  # the negative value Fakemote should see
+    row = -(-(want + 0x10000) * FM_TOUCH_H // FM_TOUCH_RES)  # ceil: the smallest row that wraps to it
+    return _clamp(row, FM_TOUCH_H + 1, 2 * FM_TOUCH_H)
+
+
 def _touch(t: tuple[float, float] | None, finger_id: int) -> bytes:
     if t is None:
         return bytes((0x80 | (finger_id & 0x7F), 0, 0, 0))
     x = _clamp(t[0] * (TOUCH_W - 1), 0, TOUCH_W - 1)
-    y = _clamp(t[1] * (TOUCH_H - 1), 0, TOUCH_H - 1)
+    y = _touch_row(t[1])
     return bytes((finger_id & 0x7F, x & 0xFF, ((x >> 8) & 0x0F) | ((y & 0x0F) << 4), (y >> 4) & 0xFF))
 
 

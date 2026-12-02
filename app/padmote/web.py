@@ -70,6 +70,8 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
                 "pairing": pairing.info(),
                 "update": upd,
                 "usb_error": bridge.usb_error,
+                "aim_above": bridge.aim_above,
+                "aim_nudge": bridge.aim_nudge,
             }
         )
 
@@ -241,6 +243,15 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
     @routes.post("/api/settings")
     async def settings(req):
         data = await req.json()
+        if "aim_above" in data or "aim_nudge" in data:
+            # Touchpad aim: takes effect at once, no restart.
+            above = data.get("aim_above", bridge.aim_above)
+            nudge = data.get("aim_nudge", bridge.aim_nudge)
+            if not isinstance(above, bool) or not isinstance(nudge, (int, float)) or not -0.5 <= nudge <= 0.5:
+                return _json_error(400, "aim_above must be true/false, aim_nudge -0.5 to 0.5")
+            bridge.store.save_settings(aim_above=above, aim_nudge=round(float(nudge), 2))
+            bridge.load_aim()
+            return web.json_response({"ok": True})
         pads = data.get("pads")
         if pads not in (1, 2, 3, 4):
             return _json_error(400, "players must be 1-4")
