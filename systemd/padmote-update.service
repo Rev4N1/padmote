@@ -5,5 +5,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+# An update asked for during a game waits for it to end (up to 3 hours).
+TimeoutStartSec=4h
 Environment=PYTHONPATH=/opt/padmote/current/app
 ExecStart=/usr/bin/python3 -m padmote update

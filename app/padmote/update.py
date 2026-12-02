@@ -15,7 +15,8 @@ this does nothing while someone is playing (installing restarts padmote and
 drops the controllers for a moment) and checks GitHub at most once a day. It
 only installs on its own if automatic updates are on (the page asks the first
 time it's opened; off until then); otherwise the page shows the new version.
-The page's "Update now" (an UPDATE_NOW file) skips all three rules.
+The page's "Update now" (an UPDATE_NOW file) skips those three rules, but like
+every install it waits until no game is running (see wait_for_no_game).
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ _VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 STATUS_URL = "http://127.0.0.1/api/status"  # the running padmote
 CHECK_EVERY = 20 * 3600  # seconds between GitHub checks
 UPDATE_NOW = "update-now"  # file in STATE: the page asked for an update
+GAME_WAIT = 3 * 3600  # an asked-for update waits this long for the game to end
 
 
 class UpdateError(RuntimeError):
@@ -188,6 +190,32 @@ def playing(status_url: str = STATUS_URL) -> bool:
     return bool(st.get("controllers")) or any(s.get("wii_reading") for s in st.get("slots", []))
 
 
+def in_game(status_url: str = STATUS_URL) -> bool:
+    """The Wii is reading the Pi: a game is running."""
+    try:
+        with urllib.request.urlopen(status_url, timeout=5) as r:
+            st = json.loads(r.read())
+    except (OSError, ValueError):
+        return False
+    return any(s.get("wii_reading") for s in st.get("slots", []))
+
+
+def wait_for_no_game(limit: float = GAME_WAIT, every: float = 10) -> bool:
+    """Installing restarts padmote, which unplugs the controllers from the
+    Wii; Fakemote can freeze the Wii on that mid-game. So even "Update now"
+    waits for the game to be quit. False if it never is (within limit)."""
+    if not in_game():
+        return True
+    log.info("a game is running: installing when it's quit")
+    deadline = time.monotonic() + limit
+    while time.monotonic() < deadline:
+        time.sleep(every)
+        if not in_game():
+            return True
+    log.info("still in a game after %d hours: trying again later", limit // 3600)
+    return False
+
+
 def due(now: float | None = None) -> bool:
     """A day since the last successful GitHub check (update.json). A failed
     one (no internet: on the hotspot, router down) doesn't count, so the next
@@ -234,6 +262,10 @@ def run() -> int:
         return 1
     tarball = _get(assets[name])
     verify(tarball, name, _get(assets["SHA256SUMS"]).decode())
+    if not wait_for_no_game():
+        if asked:
+            flag.touch()  # still asked for: the next timer run tries again
+        return 0
     install(version, tarball)
     log.info("updated padmote %s -> %s", __version__, version)
     return 0

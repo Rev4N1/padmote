@@ -186,6 +186,11 @@ the light stays right; white outside games is normal (no Fakemote running).
 - **The controller won't pair:** put it in pairing mode again; if it was paired
   to a PS5 before, that's fine. Or press **Search now** on the page. padmote
   only searches by itself while no controller is connected.
+- **The Wii froze:** padmote never unplugs its controllers from the Wii during
+  a game (Fakemote can freeze the Wii on that): updates, mode switches and
+  player changes wait until you quit the game. Avoid *Reconnect* in the HOME
+  menu: padmote's Wii Remotes reconnect by themselves, and letting the
+  Reconnect screen run out without pressing anything can freeze the Wii.
 - **The controller turns off in a game and PS doesn't bring it back:** the
   Pi's Bluetooth chip got stuck (the log shows `hci0: ... tx timeout`).
   padmote notices within a few seconds and restarts the chip; then PS

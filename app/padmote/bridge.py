@@ -229,12 +229,24 @@ class Bridge:
         return to_pad(c.raw, self.profile_for(c))
 
     # ---- the loop ---------------------------------------------------
+    def in_game(self) -> bool:
+        """The Wii is reading the Pi: a game is running (Fakemote or Nintendont;
+        nothing else on the Wii reads it). Rebuilding the USB side now would
+        unplug the controller under the game, and Fakemote can freeze the Wii
+        on that, so mode switches and player changes wait for the game to end."""
+        return any(s.host_reading for s in self.slots)
+
     def _check_switch(self, c: Controller, pad: ds4.PadState, now: float) -> None:
-        """Create + Options held SWITCH_HOLD seconds: the other mode."""
+        """Create + Options held SWITCH_HOLD seconds: the other mode (not
+        during a game, see in_game)."""
         if pad.buttons >= SWITCH_COMBO:
             since = self._combo_since.setdefault(c.id, now)
             if now - since >= SWITCH_HOLD and self.on_mode_switch:
                 self._combo_since.clear()
+                if self.in_game():
+                    log.info("Create + Options held during a game: quit the game first to switch modes")
+                    self._combo_since[c.id] = float("inf")  # once per hold
+                    return
                 self.on_mode_switch()
         else:
             self._combo_since.pop(c.id, None)
@@ -345,8 +357,9 @@ class Bridge:
             return
         connected = len(self.manager.controllers)
         want = max(1, min(MAX_PADS, connected))
-        # Nobody connected yet (just turned on): keep the players from last time.
-        if want == len(self.slots) or connected == 0:
+        # Nobody connected yet (just turned on): keep the players from last
+        # time. In a game: wait until it's quit (see in_game).
+        if want == len(self.slots) or connected == 0 or self.in_game():
             self._resize_since = None
             return
         if self._resize_since is None:

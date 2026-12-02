@@ -96,3 +96,14 @@ def test_playing_reads_the_running_padmote(tmp_path):
     f.write_text('{"controllers": [{"id": "x"}], "slots": []}')
     assert update.playing(f.as_uri())
     assert not update.playing((tmp_path / "missing").as_uri())
+
+
+def test_install_waits_for_the_game_to_end(monkeypatch):
+    answers = iter([True, True, False])
+    monkeypatch.setattr(update, "in_game", lambda: next(answers))
+    monkeypatch.setattr(update.time, "sleep", lambda s: None)
+    assert update.wait_for_no_game(limit=100, every=1)
+    monkeypatch.setattr(update, "in_game", lambda: True)
+    clock = iter(range(0, 1000, 50))
+    monkeypatch.setattr(update.time, "monotonic", lambda: next(clock))
+    assert not update.wait_for_no_game(limit=100, every=1)  # never quit: later

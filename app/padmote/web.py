@@ -264,6 +264,9 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
             changes["auto_update"] = data["auto_update"]
         if not changes:
             return _json_error(400, "nothing to change")
+        if {"mode", "pads"} & changes.keys() and bridge.in_game():
+            # It restarts padmote, unplugging the controllers under the game.
+            return _json_error(409, "quit the game first: changing this mid-game can freeze the Wii")
         bridge.store.save_settings(**changes)
         if not ({"mode", "pads"} & changes.keys()):
             return web.json_response({"ok": True, "restarting": False})

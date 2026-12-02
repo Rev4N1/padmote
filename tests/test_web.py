@@ -200,3 +200,37 @@ def test_automatic_pairing_search_only_with_nobody_connected(tmp_path):
     assert not bridge.wants_more()  # one is playing: never search next to it
     del bridge.manager.controllers[c.id]
     assert bridge.wants_more()
+
+
+def test_no_usb_rebuild_during_a_game(tmp_path):
+    from padmote import bridge as b
+
+    _, bridge, c, _, _ = make(tmp_path)  # Wii mode, auto, 2 DS4s, 1 controller
+    sizes, switches = [], []
+    bridge.on_resize = sizes.append
+    bridge.on_mode_switch = lambda: switches.append(1)
+    bridge.slots[0].host_reading = True  # in a game
+    bridge._check_resize(0.0)
+    bridge._check_resize(b.SHRINK_AFTER + 1)
+    assert sizes == []
+    from padmote.ds4 import PadState
+
+    pad = PadState(buttons={"share", "options"})
+    bridge._check_switch(c, pad, 0.0)
+    bridge._check_switch(c, pad, b.SWITCH_HOLD + 1)
+    assert switches == []
+    bridge.slots[0].host_reading = False  # game quit
+    bridge._check_resize(100.0)
+    bridge._check_resize(100.0 + b.SHRINK_AFTER + 1)
+    assert sizes == [1]
+
+
+async def test_settings_refused_during_a_game(aiohttp_client, tmp_path):
+    app, bridge, _, _, restarted = make(tmp_path)
+    client = await aiohttp_client(app)
+    bridge.slots[0].host_reading = True
+    r = await client.post("/api/settings", json={"mode": "gamecube"})
+    assert r.status == 409 and "quit the game" in (await r.json())["error"]
+    assert (await client.post("/api/settings", json={"auto_update": True})).status == 200  # no restart: fine
+    await asyncio.sleep(0.7)
+    assert not restarted
