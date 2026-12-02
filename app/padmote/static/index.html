@@ -85,6 +85,8 @@
       <select id="pads"><option value="auto">Auto</option><option value="1">Always 1</option><option value="2">Always 2</option></select></div>
     <div class="row"><div class="grow">Updates<div class="sub" id="update-info"></div></div>
       <button id="update">Update now</button></div>
+    <div class="row"><label class="grow" for="auto-update">Install updates automatically<span class="sub" style="display:block">Once a day, never while someone is playing. Off: the page shows when there's a new version and you press Update now.</span></label>
+      <input type="checkbox" id="auto-update" style="width:22px;height:22px"></div>
     <div class="msg" id="settings-msg"></div>
     <div class="sub" style="margin-top:8px"><a href="/api/logs">Show the log</a> (for reporting problems)</div>
   </section>
@@ -162,9 +164,10 @@ function renderSettings() {
   $("mode-info").textContent = (status.mode === "wii"
     ? "Wii games through Fakemote (Game IOS 252)."
     : "GameCube games through Nintendont.") + " Hold Create + Options for 3 s on a controller to switch.";
+  $("auto-update").checked = status.auto_update === true;
   const u = status.update || {};
   let t = "Checks GitHub every day.";
-  if (u.update_available) t = `Version ${u.latest} is available.`;
+  if (u.update_available) t = `Version ${u.latest} is available` + (status.auto_update ? ": it installs itself when nobody is playing." : ": press Update now.");
   else if (u.latest) t = `Up to date (latest ${u.latest}).`;
   else if (u.error) t = "Couldn't reach GitHub last time (no internet?): it tries again every 30 minutes.";
   if (u.fakemote_latest) t += ` Fakemote (Wii side): latest ${u.fakemote_latest} — update it on the Wii if yours is older.`;
@@ -175,7 +178,7 @@ async function refresh() {
   try {
     status = await api("/api/status");
     $("version").textContent = "v" + status.version;
-    renderSlots(); renderPairing(); renderSettings();
+    renderSlots(); renderPairing(); renderSettings(); askAutoUpdate();
     $("usb-error").classList.toggle("hidden", !status.usb_error);
     $("usb-error-text").textContent = status.usb_error || "";
   } catch (e) { $("wii-hint").textContent = "Can't reach padmote: " + e.message; }
@@ -279,6 +282,20 @@ $("mode").onchange = async (e) => {
   await api("/api/settings", {mode: e.target.value});
   $("settings-msg").textContent = "Restarting…";
   setTimeout(() => { $("settings-msg").textContent = ""; refresh(); }, 6000);
+};
+let askedAutoUpdate = false;
+async function askAutoUpdate() {
+  // First time the page is opened: ask once, then the answer is remembered on the Pi.
+  if (askedAutoUpdate || status.auto_update !== null) return;
+  askedAutoUpdate = true;
+  const yes = confirm("Should padmote install its updates by itself?\n\nOK: yes, once a day when nobody is playing.\nCancel: no, I'll press Update now when the page says there's a new version.\n\nYou can change this later under Settings.");
+  await api("/api/settings", {auto_update: yes});
+  refresh();
+}
+$("auto-update").onchange = async (e) => {
+  await api("/api/settings", {auto_update: e.target.checked});
+  $("settings-msg").textContent = e.target.checked ? "Updates install themselves from now on." : "Automatic updates are off.";
+  refresh();
 };
 $("update").onclick = async () => {
   await api("/api/update", {});

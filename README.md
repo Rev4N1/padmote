@@ -172,7 +172,11 @@ Classic Controller or Nunchuk per player.
 - **`padmote.local` doesn't open:** use the Pi's IP address from your router's
   device list, or its own Wi-Fi (`padmote`, then http://10.42.0.1).
 
-It updates itself from this page's releases every day, when it has internet.
+**Updates:** the first time you open the page, it asks whether padmote should
+install its updates by itself (once a day, never while someone is playing).
+Until you answer, and if you say no, it only checks and the page shows when a
+new version is out: press *Update now*. Change it any time under *Settings →
+Install updates automatically*.
 
 ## For developers
 
@@ -196,9 +200,9 @@ to the controller.
 
 **Releasing:** bump `__version__` in `app/padmote/__init__.py`, commit, push a
 tag `vX.Y.Z`. The *Release* workflow tests, builds the Wii pack (from the
-latest d2x and Fakemote) and the app tarball, and publishes them; installed
-Pis update within a day (checksum-verified, rolled back if the new version
-doesn't start).
+latest d2x and Fakemote) and the app tarball, and publishes them; Pis with
+automatic updates on install it within a day (checksum-verified, rolled back
+if the new version doesn't start), the others show it on the page.
 
 ## Credits
 

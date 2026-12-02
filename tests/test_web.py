@@ -111,6 +111,18 @@ async def test_settings_restart(aiohttp_client, tmp_path):
     assert restarted and s["pads"] == 2 and s["mode"] == "wii"
 
 
+async def test_auto_update_setting_no_restart(aiohttp_client, tmp_path):
+    app, _, _, _, restarted = make(tmp_path)
+    client = await aiohttp_client(app)
+    assert (await (await client.get("/api/status")).json())["auto_update"] is None
+    assert (await client.post("/api/settings", json={"auto_update": "yes"})).status == 400
+    r = await client.post("/api/settings", json={"auto_update": False})
+    assert not (await r.json())["restarting"]
+    await asyncio.sleep(0.7)
+    assert not restarted
+    assert (await (await client.get("/api/status")).json())["auto_update"] is False
+
+
 async def test_pair_and_swap(aiohttp_client, tmp_path):
     app, bridge, c, pairing, _ = make(tmp_path)
     client = await aiohttp_client(app)

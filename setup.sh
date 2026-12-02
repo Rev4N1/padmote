@@ -277,7 +277,7 @@ phase_app() {
         systemctl restart padmote.service padmote-update.timer \
             || die "padmote didn't start (journalctl -u padmote)"
     fi
-    ok "padmote $version: http://$(hostname).local, updates itself daily"
+    ok "padmote $version: http://$(hostname).local, updates: the page asks the first time"
 }
 
 # ---- main ----------------------------------------------------------

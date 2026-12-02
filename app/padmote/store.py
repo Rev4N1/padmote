@@ -16,7 +16,8 @@ DEFAULT_DIR = Path(os.environ.get("PADMOTE_STATE", "/var/lib/padmote"))
 MAX_PADS = 2  # players; two are what has been tested on a Wii
 MODES = ("gamecube", "wii")
 PADS_CHOICES = ("auto", 1, 2)
-DEFAULT_SETTINGS = {"pads": "auto", "mode": "gamecube", "auto_pads": 1}
+# auto_update: None until the page has asked (installing updates is off until then)
+DEFAULT_SETTINGS = {"pads": "auto", "mode": "gamecube", "auto_pads": 1, "auto_update": None}
 
 
 def _read(path: Path, default):
@@ -63,6 +64,8 @@ class Store:
             s["auto_pads"] = DEFAULT_SETTINGS["auto_pads"]
         if s.get("mode") not in MODES:
             s["mode"] = DEFAULT_SETTINGS["mode"]
+        if s.get("auto_update") is not None and not isinstance(s.get("auto_update"), bool):
+            s["auto_update"] = DEFAULT_SETTINGS["auto_update"]
         return s
 
     def save_settings(self, **changes) -> dict:

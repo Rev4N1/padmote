@@ -72,6 +72,7 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
                 "controllers": [dict(c.info(), slot=bridge.slot_of(c.id)) for c in ctrls.values()],
                 "pairing": pairing.info(),
                 "update": upd,
+                "auto_update": bridge.store.settings()["auto_update"],
                 "usb_error": bridge.usb_error,
             }
         )
@@ -253,9 +254,15 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
             if data["pads"] not in PADS_CHOICES or isinstance(data["pads"], bool):
                 return _json_error(400, f"players must be auto or 1-{MAX_PADS}")
             changes["pads"] = data["pads"]
+        if "auto_update" in data:
+            if not isinstance(data["auto_update"], bool):
+                return _json_error(400, "auto_update must be true or false")
+            changes["auto_update"] = data["auto_update"]
         if not changes:
             return _json_error(400, "nothing to change")
         bridge.store.save_settings(**changes)
+        if not ({"mode", "pads"} & changes.keys()):
+            return web.json_response({"ok": True, "restarting": False})
         # The USB side is rebuilt on start: restart shortly after replying.
         asyncio.get_running_loop().call_later(0.5, restart)
         return web.json_response({"ok": True, "restarting": True})

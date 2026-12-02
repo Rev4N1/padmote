@@ -17,6 +17,11 @@ def test_settings_defaults_and_validation(tmp_path):
     assert s.settings()["mode"] == "gamecube"
     s.save_settings(mode="wii")
     assert Store(tmp_path).settings()["mode"] == "wii"
+    assert s.settings()["auto_update"] is None  # not asked yet
+    s.save_settings(auto_update=1)
+    assert s.settings()["auto_update"] is None
+    s.save_settings(auto_update=True)
+    assert Store(tmp_path).settings()["auto_update"] is True
 
 
 def test_profiles(tmp_path):

@@ -12,8 +12,10 @@ hand, because the Pi can't write to the Wii.
 
 The Pi only runs while the Wii is on, so the timer fires every 30 minutes and
 this does nothing while someone is playing (installing restarts padmote and
-drops the controllers for a moment) and checks GitHub at most once a day. The
-page's "Update now" (an UPDATE_NOW file) skips both.
+drops the controllers for a moment) and checks GitHub at most once a day. It
+only installs on its own if automatic updates are on (the page asks the first
+time it's opened; off until then); otherwise the page shows the new version.
+The page's "Update now" (an UPDATE_NOW file) skips all three rules.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ import urllib.request
 from pathlib import Path
 
 from . import __version__
+from .store import Store
 
 log = logging.getLogger(__name__)
 
@@ -198,6 +201,10 @@ def due(now: float | None = None) -> bool:
     return (time.time() if now is None else now) - last.get("checked_at", 0) >= CHECK_EVERY
 
 
+def auto_update_on() -> bool:
+    return Store(STATE).settings()["auto_update"] is True
+
+
 def run() -> int:
     flag = STATE / UPDATE_NOW
     asked = flag.exists()
@@ -216,6 +223,9 @@ def run() -> int:
         log.info("padmote %s is up to date", __version__)
         return 0
     version = status["latest"]
+    if not asked and not auto_update_on():
+        log.info("padmote %s is available; automatic updates are off", version)
+        return 0
     rel = latest_release(REPO)
     assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
     name = f"padmote-{version}.tar.gz"

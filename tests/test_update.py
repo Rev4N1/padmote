@@ -71,6 +71,24 @@ def test_waits_for_nobody_playing_and_a_day(tmp_path, monkeypatch):
     assert calls == [1] and not (tmp_path / "update-now").exists()
 
 
+def test_installs_only_when_auto_update_is_on_or_asked(tmp_path, monkeypatch):
+    import json as _json
+
+    monkeypatch.setattr(update, "STATE", tmp_path)
+    monkeypatch.setattr(update, "playing", lambda: False)
+    monkeypatch.setattr(update, "check", lambda: {"latest": "9.0.0", "update_available": True})
+    fetched = []
+    monkeypatch.setattr(update, "latest_release", lambda repo: fetched.append(repo) or {"assets": []})
+    assert update.run() == 0 and fetched == []  # not asked yet: off
+    (tmp_path / "settings.json").write_text(_json.dumps({"auto_update": False}))
+    assert update.run() == 0 and fetched == []
+    (tmp_path / "update-now").touch()
+    assert update.run() == 1 and fetched  # asked from the page: goes ahead (no assets here)
+    fetched.clear()
+    (tmp_path / "settings.json").write_text(_json.dumps({"auto_update": True}))
+    assert update.run() == 1 and fetched
+
+
 def test_playing_reads_the_running_padmote(tmp_path):
     f = tmp_path / "status.json"
     f.write_text('{"controllers": [], "slots": [{"wii_reading": false}]}')
