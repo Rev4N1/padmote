@@ -169,3 +169,29 @@ def test_auto_players_resize_after_a_delay(tmp_path):
     bridge._check_resize(100.0)
     bridge._check_resize(200.0)
     assert sizes == [1]  # forced: never
+
+
+def test_auto_players_wait_for_someone_to_connect(tmp_path):
+    from padmote import bridge as b
+
+    _, bridge, c, _, _ = make(tmp_path)  # Wii mode, auto, 2 DS4s
+    del bridge.manager.controllers[c.id]  # just turned on: nobody yet
+    sizes = []
+    bridge.on_resize = sizes.append
+    bridge._check_resize(0.0)
+    bridge._check_resize(b.SHRINK_AFTER + 60)
+    assert sizes == []
+
+
+def test_automatic_pairing_search_stops_after_a_while(tmp_path):
+    from padmote import bridge as b
+
+    _, bridge, c, _, _ = make(tmp_path)  # 1 controller, room for 2
+    t0 = bridge._started
+    assert bridge.wants_more(t0 + 10)
+    assert not bridge.wants_more(t0 + b.AUTO_PAIR_WINDOW + 1)  # one is playing: stop scanning
+    del bridge.manager.controllers[c.id]
+    assert bridge.wants_more(t0 + b.AUTO_PAIR_WINDOW + 1)  # nobody: keep looking
+    bridge.forced = 1
+    bridge.manager.controllers[c.id] = c
+    assert not bridge.wants_more(t0)  # full

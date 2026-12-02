@@ -1,5 +1,5 @@
 [Unit]
-Description=padmote: Bluetooth controllers to Wii (USB DualShock 4 gadget)
+Description=padmote: Bluetooth controllers to the Wii (USB gadget)
 Wants=bluetooth.service
 After=bluetooth.service sys-kernel-config.mount
 

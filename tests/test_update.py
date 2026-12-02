@@ -50,3 +50,29 @@ def test_safe_extract_refuses_escapes(tmp_path):
     link.linkname = "/etc/passwd"
     with pytest.raises(update.UpdateError, match="unexpected"):
         update.safe_extract(_tar({}, extra=link), tmp_path / "r2")
+
+
+def test_waits_for_nobody_playing_and_a_day(tmp_path, monkeypatch):
+    import json as _json
+
+    monkeypatch.setattr(update, "STATE", tmp_path)
+    calls = []
+    monkeypatch.setattr(update, "check", lambda: calls.append(1) or {"current": "1.0.0"})
+    monkeypatch.setattr(update, "playing", lambda: True)
+    assert update.run() == 0 and calls == []  # never checked, but someone plays
+    monkeypatch.setattr(update, "playing", lambda: False)
+    (tmp_path / "update.json").write_text(_json.dumps({"checked_at": update.time.time()}))
+    assert update.run() == 0 and calls == []  # checked recently
+    (tmp_path / "update-now").touch()
+    monkeypatch.setattr(update, "playing", lambda: True)
+    update.run()  # the page asked: goes ahead anyway
+    assert calls == [1] and not (tmp_path / "update-now").exists()
+
+
+def test_playing_reads_the_running_padmote(tmp_path):
+    f = tmp_path / "status.json"
+    f.write_text('{"controllers": [], "slots": [{"wii_reading": false}]}')
+    assert not update.playing(f.as_uri())
+    f.write_text('{"controllers": [{"id": "x"}], "slots": []}')
+    assert update.playing(f.as_uri())
+    assert not update.playing((tmp_path / "missing").as_uri())

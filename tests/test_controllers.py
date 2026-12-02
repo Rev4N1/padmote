@@ -160,3 +160,19 @@ def test_is_gamepad():
     assert ctl.is_gamepad({ctl.EV_KEY: [0x130], ctl.EV_ABS: [0, 1]})
     assert not ctl.is_gamepad({ctl.EV_KEY: [30], ctl.EV_ABS: [0]})
     assert not ctl.is_gamepad({ctl.EV_KEY: [0x130]})
+
+
+async def test_reconnect_before_cleanup_takes_the_new_device(fake_evdev):
+    plug, unplug = fake_evdev
+    plug("/dev/input/event1", GAMEPAD)
+    m = ctl.ControllerManager()
+    m.scan()
+    old = m.controllers[MAC]
+    unplug("/dev/input/event1")
+    plug("/dev/input/event5", GAMEPAD)  # same controller, new node, old one not cleaned up yet
+    m.scan()
+    new = m.controllers[MAC]
+    assert new is not old and new.gamepad.path == "/dev/input/event5"
+    assert old.gamepad.closed
+    for t in new._tasks:
+        t.cancel()

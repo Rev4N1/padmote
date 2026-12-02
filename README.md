@@ -1,15 +1,17 @@
 # padmote
 
-Play a real Wii with your PS5 controller (or any Bluetooth controller). A
-Raspberry Pi Zero 2 W plugs into the back of the Wii; your controller connects
-to the Pi, and the Wii sees a Wii Remote with a Classic Controller or Nunchuk.
+Play a real Wii with your PS5 controller (or any Bluetooth controller), up to
+two of them. A Raspberry Pi Zero 2 W plugs into the back of the Wii and your
+controllers connect to the Pi. In GameCube games the Wii sees GameCube
+controllers; in Wii games, Wii Remotes with a Classic Controller or Nunchuk.
 
 ```
 DualSense ── Bluetooth ──► Pi Zero 2 W ── USB cable ──► Wii (back USB port)
 ```
 
-> **Status: untested on real hardware.** Everything builds and its tests pass,
-> but nobody has played on a Wii with it yet. Please report how it goes.
+> **Status:** tested on one Wii (ModMii softmod, USB Loader GX, Nintendont)
+> with two DualSenses, in both modes. Other controllers should work but are
+> untested. Please report how it goes.
 
 ## What you need
 
@@ -64,7 +66,9 @@ removes Raspberry Pi OS's own "USB gadget mode").
 2. Hold **Create + PS** on the DualSense until the light bar flashes quickly. It
    pairs by itself in a few seconds (light bar turns blue = player 1).
    From then on, just press **PS**.
-3. Start the game from USB Loader GX (with a Wii Remote) and play.
+3. Start the game from USB Loader GX (with a Wii Remote) and play. padmote
+   starts in **GameCube mode**; for Wii games, switch to **Wii mode** first
+   (hold **Create + Options** for 3 seconds, see below).
 
 | Controller | Pairing mode |
 |---|---|
@@ -132,25 +136,39 @@ Classic Controller or Nunchuk per player.
 | **L1 + L3** | switch to Nunchuk | switch to Classic |
 | **R1 + R3** | pointer: touchpad, or right stick | |
 
-
 ## Limits
 
 - **Menus:** the controllers work in games. The Wii Menu and USB Loader GX's
   own menus use a Wii Remote.
 - **Pointer:** from the touchpad or the right stick, not by aiming. Motion is
   tilt and shake.
-- **Players:** 2. Two in Wii mode are tested on a Wii; GameCube mode is new
-  and not yet tested on one.
+- **Players:** 2 (Fakemote's own limit in Wii games). A second player can also
+  use a real Wii Remote or GameCube controller.
+- **Sensor bar:** set *Wii Settings → Sensor Bar Position* to **Below TV**.
+  With *Above TV*, Fakemote 0.5.1 aims the pointer too low and the top of the
+  screen can't be reached.
+- **HOME menu pointer:** in the Wii's HOME menu the pointer only moves in the
+  middle of the screen (Fakemote's pointer range); in games it covers it all.
 
 ## Troubleshooting
 
-- **Nothing happens in the game:** the game isn't using IOS **252** (step 2.3),
-  or the cable is in the Pi's `PWR` port, or it's a charge-only cable. The
-  page's top box says when the USB side has a problem.
+- **Nothing happens in the game:** padmote is in the other mode (GameCube mode
+  for GameCube games, Wii mode for Wii games: hold **Create + Options** 3 s), or
+  a Wii game isn't using IOS **252** (step 2.3), or the cable is in the Pi's
+  `PWR` port, or it's a charge-only cable. The page's top box says when the
+  USB side has a problem.
 - **The controller won't pair:** put it in pairing mode again; if it was paired
   to a PS5 before, that's fine. Or press **Search now** on the page.
 - **Wrong buttons:** page → **Buttons** → *Set* on each wrong one, or *Back to
   default*.
+- **The Wii freezes when you quit a GameCube game:** that's Nintendont going
+  back to USB Loader GX, with or without padmote (it happens with a Wii Remote
+  + Nunchuk too). The fix others report: in USB Loader GX, set *Settings →
+  Loader Settings → Return to* to an installed channel (the USB Loader GX
+  forwarder channel, or the Homebrew Channel) instead of leaving it empty.
+- **USB Loader GX stays on a black screen at start:** start it a few seconds
+  after turning the Wii on, once the Pi has connected (seen once, when the Pi
+  connected while GX was starting).
 - **`padmote.local` doesn't open:** use the Pi's IP address from your router's
   device list, or its own Wi-Fi (`padmote`, then http://10.42.0.1).
 
@@ -159,24 +177,28 @@ It updates itself from this page's releases every day, when it has internet.
 ## For developers
 
 ```
-app/padmote/      the bridge (Python 3): USB DualShock 4 gadget, controllers, web page, updates
+app/padmote/      the bridge (Python 3): USB gadget (DS4s or GameCube adapter), controllers, web page, updates
 setup.sh          configures Raspberry Pi OS (run by install.sh, safe to re-run)
 tools/            make_wii_pack.py: the Wii SD pack (d2x + Fakemote, ciosmaps.xml edited)
 install.sh        fetches the latest release, checks it, runs setup.sh
 tests/            pytest; GitHub Actions runs them on every push
 ```
 
-How it works: the Pi's USB port is a configfs gadget, `054c:05c4`, one
-DualShock 4 per player with the real report layout (`app/padmote/ds4.py`
-documents it byte by byte), which [Fakemote](https://github.com/xerpi/fakemote)
-turns into Wii Remotes inside the cIOS. Controllers are read with evdev (a
-DualSense's buttons, motion and touchpad are grouped back into one). Rumble from
-the Wii goes back to the controller.
+How it works: the Pi's USB port is a configfs gadget. In Wii mode it is one
+DualShock 4 (`054c:05c4`) per player with the real report layout
+(`app/padmote/ds4.py` documents it byte by byte), which
+[Fakemote](https://github.com/xerpi/fakemote) turns into Wii Remotes inside the
+cIOS. In GameCube mode it is Nintendo's Wii U GameCube adapter (`057e:0337`,
+full speed like the real one; `gcadapter.py`), which Nintendont reads as up to
+four GameCube ports. Controllers are read with evdev (a DualSense's buttons,
+motion and touchpad are grouped back into one). Rumble from the Wii goes back
+to the controller.
 
 **Releasing:** bump `__version__` in `app/padmote/__init__.py`, commit, push a
-tag `vX.Y.Z`. The *Release* workflow tests, builds the Wii pack (from the latest d2x and Fakemote) and the app tarball, and
-publishes them; installed Pis update within a day (checksum-verified, rolled
-back if the new version doesn't start).
+tag `vX.Y.Z`. The *Release* workflow tests, builds the Wii pack (from the
+latest d2x and Fakemote) and the app tarball, and publishes them; installed
+Pis update within a day (checksum-verified, rolled back if the new version
+doesn't start).
 
 ## Credits
 
@@ -193,8 +215,8 @@ back if the new version doesn't start).
 
 padmote is not affiliated with Nintendo or Sony. "Wii", "DualSense" and
 "DualShock" are their trademarks, used only to describe compatibility. The USB
-IDs padmote presents are a DualShock 4's, because that is what Fakemote and
-Nintendont recognise.
+IDs padmote presents are a DualShock 4's and the Wii U GameCube adapter's,
+because those are what Fakemote and Nintendont recognise.
 
 ## License
 

@@ -29,6 +29,12 @@ MAX_PADS = 2
 # controller that went to sleep for a moment shouldn't reconnect everything).
 GROW_AFTER = 2.0
 SHRINK_AFTER = 15.0
+# The automatic Bluetooth search (pairing.auto) runs while no controller is
+# connected, or in the first minutes after start while there's room for one
+# more. Not forever: on a Pi Zero, Bluetooth and Wi-Fi share one radio and
+# scanning adds lag to the controllers already playing. "Search now" on the
+# page works any time.
+AUTO_PAIR_WINDOW = 180.0
 
 # Light bar per player, the same colours Fakemote sets: blue, red, green, pink.
 PLAYER_COLOURS = [(0, 0, 255), (255, 0, 0), (0, 255, 0), (255, 0, 255)]
@@ -104,6 +110,7 @@ class Bridge:
         self.on_resize = on_resize
         self._combo_since: dict[str, float] = {}
         self._resize_since: float | None = None
+        self._started = time.monotonic()
         self._gc_reading = False
         self._gc_flip_since: float | None = None
         self._gc_last_out = b""
@@ -177,16 +184,22 @@ class Bridge:
         else:
             self._combo_since.pop(c.id, None)
 
-    def wants_more(self) -> bool:
-        """Room for another controller (the pairing search runs while so)."""
-        return len(self.manager.controllers) < (self.forced or MAX_PADS)
+    def wants_more(self, now: float | None = None) -> bool:
+        """Whether the automatic pairing search should run (see AUTO_PAIR_WINDOW)."""
+        n = len(self.manager.controllers)
+        if n >= (self.forced or MAX_PADS):
+            return False
+        now = time.monotonic() if now is None else now
+        return n == 0 or now - self._started < AUTO_PAIR_WINDOW
 
     def _check_resize(self, now: float) -> None:
         """Wii mode, auto: as many DS4s as connected controllers (1-2)."""
         if self.forced or self.port or not self.on_resize:
             return
-        want = max(1, min(MAX_PADS, len(self.manager.controllers)))
-        if want == len(self.slots):
+        connected = len(self.manager.controllers)
+        want = max(1, min(MAX_PADS, connected))
+        # Nobody connected yet (just turned on): keep the players from last time.
+        if want == len(self.slots) or connected == 0:
             self._resize_since = None
             return
         if self._resize_since is None:

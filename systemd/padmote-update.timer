@@ -1,11 +1,11 @@
 [Unit]
-Description=padmote: check GitHub for a new release every day
+Description=padmote: look for a new release (once a day, never mid-game)
 
 [Timer]
-OnBootSec=10min
-OnUnitActiveSec=1d
-RandomizedDelaySec=1h
-Persistent=true
+# The Pi runs only while the Wii is on: try often; padmote update itself skips
+# when it checked less than a day ago or someone is playing.
+OnBootSec=5min
+OnUnitActiveSec=30min
 
 [Install]
 WantedBy=timers.target

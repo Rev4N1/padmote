@@ -9,6 +9,11 @@ unattended-upgrades instead.
 It also looks up Fakemote's latest release, so the web page can tell you
 when the Wii side has a new version: that one is installed on the Wii by
 hand, because the Pi can't write to the Wii.
+
+The Pi only runs while the Wii is on, so the timer fires every 30 minutes and
+this does nothing while someone is playing (installing restarts padmote and
+drops the controllers for a moment) and checks GitHub at most once a day. The
+page's "Update now" (an UPDATE_NOW file) skips both.
 """
 
 from __future__ import annotations
@@ -35,6 +40,9 @@ APP_ROOT = Path(os.environ.get("PADMOTE_ROOT", "/opt/padmote"))
 STATE = Path(os.environ.get("PADMOTE_STATE", "/var/lib/padmote"))
 UA = {"User-Agent": "padmote-updater", "Accept": "application/vnd.github+json"}
 _VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+STATUS_URL = "http://127.0.0.1/api/status"  # the running padmote
+CHECK_EVERY = 20 * 3600  # seconds between GitHub checks
+UPDATE_NOW = "update-now"  # file in STATE: the page asked for an update
 
 
 class UpdateError(RuntimeError):
@@ -166,7 +174,36 @@ def check(record: bool = True) -> dict:
     return result
 
 
+def playing(status_url: str = STATUS_URL) -> bool:
+    """Someone is playing: a controller is connected or the Wii reads the Pi.
+    If padmote doesn't answer, nobody is."""
+    try:
+        with urllib.request.urlopen(status_url, timeout=5) as r:
+            st = json.loads(r.read())
+    except (OSError, ValueError):
+        return False
+    return bool(st.get("controllers")) or any(s.get("wii_reading") for s in st.get("slots", []))
+
+
+def due(now: float | None = None) -> bool:
+    """A day since the last GitHub check (update.json), or never checked."""
+    try:
+        last = json.loads((STATE / "update.json").read_text()).get("checked_at", 0)
+    except (OSError, ValueError):
+        return True
+    return (time.time() if now is None else now) - last >= CHECK_EVERY
+
+
 def run() -> int:
+    flag = STATE / UPDATE_NOW
+    asked = flag.exists()
+    if asked:
+        flag.unlink(missing_ok=True)
+    elif not due():
+        return 0
+    elif playing():
+        log.info("someone is playing: checking for updates later")
+        return 0
     status = check()
     if "latest" not in status:
         log.error("can't reach GitHub: %s", status.get("error"))

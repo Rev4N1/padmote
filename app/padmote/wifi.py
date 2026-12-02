@@ -93,7 +93,9 @@ async def start_hotspot() -> bool:
 async def _hotspot_in_use() -> bool:
     """A phone (or anything) is connected to the hotspot right now."""
     rc, out = await _run("iw", "dev", IFACE, "station", "dump", timeout=10)
-    return rc == 0 and "Station" in out
+    if rc != 0:
+        return True  # can't tell (no iw?): leave the hotspot alone rather than drop a phone
+    return "Station" in out
 
 
 async def _try_home() -> bool:

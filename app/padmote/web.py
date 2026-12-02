@@ -263,6 +263,8 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
     @routes.post("/api/update")
     async def update(_):
         # The updater runs as its own unit, so it survives restarting this one.
+        # Asked for: the updater skips its once-a-day and not-while-playing rules.
+        (state_dir / "update-now").touch()
         proc = await asyncio.create_subprocess_exec("systemctl", "start", "--no-block", "padmote-update.service")
         await proc.wait()
         return web.json_response({"ok": True})

@@ -135,9 +135,14 @@ class ControllerManager:
         gid = self._group_id(dev)
         props = set(dev.input_props())
         if is_gamepad(caps):
-            if gid in self.controllers:
-                dev.close()
-                return
+            old = self.controllers.get(gid)
+            if old is not None:
+                if old.gamepad.path == dev.path:
+                    dev.close()
+                    return
+                # Reconnected before its old device was cleaned up: the new
+                # one wins, or the controller would stay dead until a restart.
+                self._remove(old)
             info = dev.info
             c = Controller(id=gid, name=dev.name, model=f"{info.vendor:04x}:{info.product:04x}", gamepad=dev)
             c.raw.absinfo = _absinfo(dev)

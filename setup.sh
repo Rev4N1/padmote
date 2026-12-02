@@ -1,10 +1,10 @@
 #!/bin/bash
 # ========================================================
 # setup.sh - Raspberry Pi Zero 2 W as a controller bridge
-# for a Wii: Bluetooth controllers in, USB DualShock 4s
-# out. Runs as root on Raspberry Pi OS Lite (Trixie), with
-# the app next to it; install.sh fetches both from the
-# latest release and runs it.
+# for a Wii: Bluetooth controllers in, a USB gadget out
+# (DS4s or a GameCube adapter). Runs as root on Raspberry
+# Pi OS Lite (Trixie), with the app next to it; install.sh
+# fetches both from the latest release and runs it.
 #
 #   setup.sh                                   everything
 #   setup.sh system|wifi|gadget|bluetooth|app  one step
@@ -51,7 +51,7 @@ phase_system() {
         apt-get -qq -o Acquire::Retries=3 -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confdef \
             -o Dpkg::Options::=--force-confold full-upgrade \
             || warn "package upgrade failed - re-run once online"
-        apt-get -qq -o Acquire::Retries=3 -o DPkg::Lock::Timeout=600 install unattended-upgrades bluez \
+        apt-get -qq -o Acquire::Retries=3 -o DPkg::Lock::Timeout=600 install unattended-upgrades bluez iw \
             python3-evdev python3-aiohttp \
             || die "couldn't install padmote's packages - re-run once online"
         apt-get -qq -o DPkg::Lock::Timeout=600 autoremove || true
