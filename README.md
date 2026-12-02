@@ -187,9 +187,9 @@ the light stays right; white outside games is normal (no Fakemote running).
   to a PS5 before, that's fine. Or press **Search now** on the page. padmote
   only searches by itself while no controller is connected.
 - **The controller turns off in a game and PS doesn't bring it back:** the
-  Pi's Bluetooth got stuck. padmote notices within a few seconds (the
-  controller stops sending), disconnects it and, if needed, restarts the Pi's
-  Bluetooth; then PS reconnects it. If it still doesn't, unplug the Pi and
+  Pi's Bluetooth chip got stuck (the log shows `hci0: ... tx timeout`).
+  padmote notices within a few seconds and restarts the chip; then PS
+  reconnects the controller. If it still doesn't, unplug the Pi and
   plug it back in, and send the log (it includes the Pi's Bluetooth messages).
 - **Wrong buttons:** page → **Buttons** → *Set* on each wrong one, or *Back to
   default*.

@@ -87,6 +87,7 @@ async def serve(port: int) -> None:
     bridge = Bridge(store, manager, nodes, mode=mode, forced=forced, on_mode_switch=switch_mode, on_resize=resize)
     bridge.usb_error = usb_error
     pairing = bt.Pairing()
+    radio = bt.Radio()
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -103,7 +104,8 @@ async def serve(port: int) -> None:
     # ...these are helpers (the Wi-Fi check ends after a minute, by design).
     helpers = [
         asyncio.ensure_future(pairing.auto(bridge.wants_more)),
-        asyncio.ensure_future(bt.watchdog(manager)),
+        asyncio.ensure_future(radio.watch_kernel()),
+        asyncio.ensure_future(radio.watch_controllers(manager)),
         asyncio.ensure_future(wifi.fallback()),
     ]
     stopper = asyncio.ensure_future(stop.wait())

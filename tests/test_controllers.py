@@ -187,3 +187,24 @@ def test_stuck_controllers_are_the_silent_ones_with_motion():
     silent = SimpleNamespace(motion=object(), last_motion=100.0 - STUCK_AFTER - 1)
     no_motion = SimpleNamespace(motion=None, last_motion=0.0)  # can't tell: leave alone
     assert stuck([talking, silent, no_motion], 100.0) == [silent]
+
+
+async def test_radio_reset_turns_the_chip_off_and_on_at_most_once_a_minute(monkeypatch):
+    from padmote import bt
+
+    calls = []
+
+    async def run(*args, timeout=15):
+        calls.append(args)
+        return ""
+
+    async def nap(_):
+        pass
+
+    monkeypatch.setattr(bt, "_run", run)
+    monkeypatch.setattr(bt, "_ctl", run)
+    monkeypatch.setattr(bt.asyncio, "sleep", nap)
+    radio = bt.Radio()
+    await radio.reset("hci0: command 0x2005 tx timeout")
+    await radio.reset("again")  # too soon: once is enough
+    assert calls == [("rfkill", "block", "bluetooth"), ("rfkill", "unblock", "bluetooth"), ("power", "on")]

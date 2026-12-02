@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 
 STUCK_AFTER = 3.0  # a controller with motion sensors silent this long: its link is dead
 RESET_EVERY = 60.0  # at most one radio reset this often
+STUCK_KERNEL = r"hci[0-9]+: (command 0x[0-9a-f]+ tx timeout|link tx timeout)"  # the chip not answering
 PAIR_TIMEOUT = 60  # "Pair" on the web page
 AUTO_SCAN = 12  # automatic pairing: look this long...
 AUTO_PAUSE = 8  # ...then rest this long, so connected controllers keep a quiet radio
@@ -63,32 +64,63 @@ def stuck(controllers, now: float) -> list:
     return [c for c in controllers if c.motion is not None and c.last_motion and now - c.last_motion > STUCK_AFTER]
 
 
-async def watchdog(manager) -> None:
-    """When a controller goes silent but stays "connected" (the Pi Zero's
-    Bluetooth can get stuck like that: the controller turns off, and pressing
-    PS never reconnects it), disconnect it; if that doesn't free it, restart
-    the Bluetooth radio. Then PS reconnects the controller as usual."""
-    last_reset = float("-inf")
-    while True:
-        await asyncio.sleep(1)
+class Radio:
+    """Restarts the Pi's Bluetooth chip when it gets stuck. The Pi Zero 2 W's
+    (BCM43436, on a UART) can stop answering: the kernel logs "hci0: command
+    ... tx timeout", the controller playing goes dead but stays "connected",
+    and pressing PS never reconnects it. Turning the chip off and on (rfkill)
+    reloads it; then PS reconnects the controller as usual."""
+
+    def __init__(self):
+        self.last_reset = float("-inf")
+
+    async def reset(self, why: str) -> None:
         now = time.monotonic()
-        dead = stuck(manager.controllers.values(), now)
-        if not dead or now - last_reset < RESET_EVERY:
-            continue
-        last_reset = now
-        for c in dead:
-            log.warning("%s sent nothing for %.0f s: its Bluetooth link is dead, disconnecting it", c.name, STUCK_AFTER)
-            out = await _ctl("disconnect", c.id.upper(), timeout=10)
-            log.info("bluetoothctl disconnect: %s", out.strip()[-120:] or "no answer")
-        await asyncio.sleep(5)
-        if any(c.id in manager.controllers for c in dead):
-            log.warning("Bluetooth still stuck: restarting the Bluetooth radio")
-            log.info("rfkill block: %s", await _run("rfkill", "block", "bluetooth") or "ok")
-            await asyncio.sleep(2)
-            log.info("rfkill unblock: %s", await _run("rfkill", "unblock", "bluetooth") or "ok")
-            await asyncio.sleep(3)
-            out = await _ctl("power", "on", timeout=10)
-            log.info("bluetoothctl power on: %s", out.strip()[-120:] or "no answer")
+        if now - self.last_reset < RESET_EVERY:
+            return
+        self.last_reset = now
+        log.warning("restarting the Pi's Bluetooth: %s", why)
+        log.info("rfkill block: %s", await _run("rfkill", "block", "bluetooth") or "ok")
+        await asyncio.sleep(2)
+        log.info("rfkill unblock: %s", await _run("rfkill", "unblock", "bluetooth") or "ok")
+        await asyncio.sleep(3)
+        out = await _ctl("power", "on", timeout=10)
+        log.info("bluetoothctl power on: %s", out.strip()[-120:] or "no answer")
+
+    async def watch_kernel(self) -> None:
+        """Follow the kernel log for the chip not answering."""
+        while True:
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    "journalctl", "-k", "-f", "-n", "0", "-o", "cat", "--grep", STUCK_KERNEL,
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                )  # fmt: skip
+            except FileNotFoundError:
+                return
+            try:
+                while line := await proc.stdout.readline():
+                    await self.reset(line.decode(errors="replace").strip())
+            finally:
+                if proc.returncode is None:
+                    proc.kill()
+                    await proc.wait()
+            await asyncio.sleep(10)
+
+    async def watch_controllers(self, manager) -> None:
+        """A controller that went silent but stays "connected": disconnect it;
+        if that doesn't free it, the chip is stuck."""
+        while True:
+            await asyncio.sleep(1)
+            dead = stuck(manager.controllers.values(), time.monotonic())
+            if not dead or time.monotonic() - self.last_reset < RESET_EVERY:
+                continue
+            for c in dead:
+                log.warning("%s sent nothing for %.0f s: its Bluetooth link is dead", c.name, STUCK_AFTER)
+                out = await _ctl("disconnect", c.id.upper(), timeout=10)
+                log.info("bluetoothctl disconnect: %s", out.strip()[-120:] or "no answer")
+            await asyncio.sleep(5)
+            if any(c.id in manager.controllers for c in dead):
+                await self.reset("a controller stopped sending and couldn't be disconnected")
 
 
 async def is_gamepad(mac: str) -> bool:
