@@ -14,12 +14,17 @@ import asyncio
 import logging
 import re
 import time
+from pathlib import Path
 
 log = logging.getLogger(__name__)
 
 STUCK_AFTER = 3.0  # a controller with motion sensors silent this long: its link is dead
 RESET_EVERY = 60.0  # at most one radio reset this often
-STUCK_KERNEL = r"hci[0-9]+: (command 0x[0-9a-f]+ tx timeout|link tx timeout)"  # the chip not answering
+# The chip not answering: a command or a link timing out (-110 = ETIMEDOUT).
+STUCK_KERNEL = r"hci[0-9]+: (command 0x[0-9a-f]+ tx timeout|link tx timeout|opcode 0x[0-9a-f]+ failed: -110)"
+# The Pi's Bluetooth chip, a serial device of this driver: unbinding and
+# binding it again reopens the UART and loads the chip's firmware again.
+BCM_DRIVER = Path("/sys/bus/serial/drivers/hci_uart_bcm")
 PAIR_TIMEOUT = 60  # "Pair" on the web page
 AUTO_SCAN = 12  # automatic pairing: look this long...
 AUTO_PAUSE = 8  # ...then rest this long, so connected controllers keep a quiet radio
@@ -64,6 +69,10 @@ def stuck(controllers, now: float) -> list:
     return [c for c in controllers if c.motion is not None and c.last_motion and now - c.last_motion > STUCK_AFTER]
 
 
+def _bcm_devices() -> list[str]:
+    return [d.name for d in BCM_DRIVER.glob("*-*")] if BCM_DRIVER.is_dir() else []
+
+
 class Radio:
     """Restarts the Pi's Bluetooth chip when it gets stuck. The Pi Zero 2 W's
     (BCM43436, on a UART) can stop answering: the kernel logs "hci0: command
@@ -75,6 +84,8 @@ class Radio:
         self.last_reset = float("-inf")
 
     async def reset(self, why: str) -> None:
+        """Off and on (rfkill); if the chip still doesn't answer, its driver
+        off and on (it reloads the firmware)."""
         now = time.monotonic()
         if now - self.last_reset < RESET_EVERY:
             return
@@ -84,8 +95,31 @@ class Radio:
         await asyncio.sleep(2)
         log.info("rfkill unblock: %s", await _run("rfkill", "unblock", "bluetooth") or "ok")
         await asyncio.sleep(3)
+        if await self.power_on():
+            return
+        devices = await asyncio.to_thread(_bcm_devices)
+        if not devices:
+            log.error("Bluetooth still not answering, and no %s device to reload", BCM_DRIVER.name)
+            return
+        for name in devices:
+            log.warning("Bluetooth still not answering: reloading its driver (%s)", name)
+            try:
+                await asyncio.to_thread((BCM_DRIVER / "unbind").write_text, name)
+                await asyncio.sleep(2)
+                await asyncio.to_thread((BCM_DRIVER / "bind").write_text, name)
+            except OSError as e:
+                log.error("couldn't reload %s: %s", name, e)
+        await asyncio.sleep(8)  # firmware download over the UART
+        await _run("rfkill", "unblock", "bluetooth")
+        if not await self.power_on():
+            log.error("Bluetooth still not answering: unplug the Pi and plug it back in")
+        self.last_reset = time.monotonic()  # its own timeouts don't count
+
+    async def power_on(self) -> bool:
         out = await _ctl("power", "on", timeout=10)
-        log.info("bluetoothctl power on: %s", out.strip()[-120:] or "no answer")
+        ok = "succeeded" in out or "Powered: yes" in await _ctl("show", timeout=10)
+        log.info("Bluetooth power on: %s", "ok" if ok else out.strip()[-120:] or "no answer")
+        return ok
 
     async def watch_kernel(self) -> None:
         """Follow the kernel log for the chip not answering."""

@@ -204,7 +204,51 @@ async def test_radio_reset_turns_the_chip_off_and_on_at_most_once_a_minute(monke
     monkeypatch.setattr(bt, "_run", run)
     monkeypatch.setattr(bt, "_ctl", run)
     monkeypatch.setattr(bt.asyncio, "sleep", nap)
+
+    async def powered():
+        return True
+
     radio = bt.Radio()
+    monkeypatch.setattr(radio, "power_on", powered)
     await radio.reset("hci0: command 0x2005 tx timeout")
     await radio.reset("again")  # too soon: once is enough
-    assert calls == [("rfkill", "block", "bluetooth"), ("rfkill", "unblock", "bluetooth"), ("power", "on")]
+    assert calls == [("rfkill", "block", "bluetooth"), ("rfkill", "unblock", "bluetooth")]
+
+
+async def test_radio_reset_reloads_the_driver_if_the_chip_still_doesnt_answer(monkeypatch, tmp_path):
+    from padmote import bt
+
+    async def run(*args, timeout=15):
+        return ""
+
+    async def nap(_):
+        pass
+
+    answers = iter([False, True])
+
+    async def power_on():
+        return next(answers)
+
+    drv = tmp_path / "hci_uart_bcm"
+    (drv / "serial0-0").mkdir(parents=True)
+    monkeypatch.setattr(bt, "BCM_DRIVER", drv)
+    monkeypatch.setattr(bt, "_run", run)
+    monkeypatch.setattr(bt.asyncio, "sleep", nap)
+    radio = bt.Radio()
+    monkeypatch.setattr(radio, "power_on", power_on)
+    await radio.reset("hci0: Opcode 0x0c03 failed: -110")
+    assert (drv / "unbind").read_text() == "serial0-0" and (drv / "bind").read_text() == "serial0-0"
+
+
+def test_stuck_kernel_lines():
+    import re
+
+    from padmote.bt import STUCK_KERNEL
+
+    for line, stuck in [
+        ("Bluetooth: hci0: command 0x2005 tx timeout", True),
+        ("Bluetooth: hci0: link tx timeout", True),
+        ("Bluetooth: hci0: Opcode 0x0c03 failed: -110", True),
+        ("Bluetooth: hci0: BCM: features 0x2e", False),
+    ]:
+        assert bool(re.search(STUCK_KERNEL, line, re.I)) == stuck
