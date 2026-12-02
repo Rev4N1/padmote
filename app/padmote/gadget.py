@@ -1,8 +1,12 @@
-"""The USB side: a configfs gadget with one HID function per player.
+"""The USB side: a configfs gadget, in one of two modes.
 
-Each function is one DualShock 4 (054c:05c4) with its own /dev/hidgN.
+- Wii mode: one HID function per player, each a DualShock 4 (054c:05c4)
+  with its own /dev/hidgN, for Fakemote in Wii games.
+- GameCube mode: one HID function, Nintendo's Wii U GameCube adapter
+  (057e:0337) with a port per player, for Nintendont (gcadapter.py).
+
 The gadget is created from scratch on every start and removed on stop, so
-a change in the number of players needs only a service restart.
+changing mode or the number of players needs only a service restart.
 """
 
 from __future__ import annotations
@@ -10,7 +14,10 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from . import ds4
+from . import ds4, gcadapter
+
+WII, GAMECUBE = "wii", "gamecube"
+MODES = (GAMECUBE, WII)
 
 NAME = "padmote"
 
@@ -49,26 +56,35 @@ def create(
     sys_class_udc: Path = Path("/sys/class/udc"),
     serial: str = "padmote",
     bind: bool = True,
+    mode: str = WII,
 ) -> list[Path]:
-    """Build the gadget with `pads` DS4 functions and bind it. Returns the
-    configfs function dirs, in player order."""
+    """Build the gadget and bind it: `pads` DS4 functions in Wii mode, one
+    adapter function in GameCube mode. Returns the configfs function dirs."""
     if not 1 <= pads <= 4:
         raise GadgetError("pads must be 1-4")
+    if mode not in MODES:
+        raise GadgetError(f"unknown mode {mode!r}")
+    gc = mode == GAMECUBE
     remove(configfs)
     g = gadget_dir(configfs)
     try:
         g.mkdir(parents=False)
     except FileNotFoundError as e:
         raise GadgetError("configfs usb_gadget missing - is libcomposite loaded?") from e
-    _write(g / "idVendor", f"0x{ds4.VENDOR_ID:04x}")
-    _write(g / "idProduct", f"0x{ds4.PRODUCT_ID:04x}")
+    _write(g / "idVendor", f"0x{(gcadapter.VENDOR_ID if gc else ds4.VENDOR_ID):04x}")
+    _write(g / "idProduct", f"0x{(gcadapter.PRODUCT_ID if gc else ds4.PRODUCT_ID):04x}")
     _write(g / "bcdDevice", "0x0100")
     _write(g / "bcdUSB", "0x0200")
     _write(g / "bDeviceClass", "0x00")
+    if gc:
+        # The real adapter is a full-speed (USB 1.1) device. Presented at high
+        # speed, the Wii hands it to its USB 2.0 driver, the one the hard drive
+        # uses, and USB Loader GX hangs on a black screen when it starts.
+        _write(g / "max_speed", "full-speed")
     strings = g / "strings" / "0x409"
     strings.mkdir(parents=True, exist_ok=True)
-    _write(strings / "manufacturer", "Sony Computer Entertainment")
-    _write(strings / "product", "Wireless Controller")
+    _write(strings / "manufacturer", "Nintendo" if gc else "Sony Computer Entertainment")
+    _write(strings / "product", "WUP-028" if gc else "Wireless Controller")
     _write(strings / "serialnumber", serial)
     config = g / "configs" / "c.1"
     config.mkdir(parents=True, exist_ok=True)
@@ -77,14 +93,15 @@ def create(
     (config / "strings" / "0x409").mkdir(parents=True, exist_ok=True)
     _write(config / "strings" / "0x409" / "configuration", "padmote")
 
-    desc = ds4.report_descriptor()
+    desc = gcadapter.report_descriptor() if gc else ds4.report_descriptor()
+    length = gcadapter.REPORT_LEN if gc else ds4.REPORT_LEN
     functions = []
-    for i in range(pads):
+    for i in range(1 if gc else pads):
         f = g / "functions" / f"hid.pad{i}"
         f.mkdir(parents=True, exist_ok=True)
         _write(f / "protocol", "0")
         _write(f / "subclass", "0")
-        _write(f / "report_length", str(ds4.REPORT_LEN))
+        _write(f / "report_length", str(length))
         _write(f / "report_desc", desc)
         link = config / f"hid.pad{i}"
         if not link.exists():

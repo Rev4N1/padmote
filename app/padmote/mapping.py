@@ -30,7 +30,7 @@ ABS_HAT0X, ABS_HAT0Y = 0x10, 0x11
 
 # Macros: buttons that press a DS4 combination Fakemote reacts to.
 MACROS = {
-    "home": ("l3",),  # Fakemote: L3 is the Wii's HOME
+    "home": ("ps",),  # Fakemote: PS is the Wii's HOME; Nintendont (GameCube mode): quit
     "switch_extension": ("l1", "l3"),  # Fakemote: Classic Controller <-> Nunchuk
     "pointer_mode": ("r1", "r3"),  # Fakemote: how the right stick/touchpad aims
 }
@@ -298,32 +298,6 @@ def to_pad(raw: RawState, profile: Profile, now: float | None = None) -> PadStat
         pad.accel = (0.0, 3.0 if up else -1.0, 0.0)
     pad.touches = raw.touches
     return pad
-
-
-# Fakemote's touchpad pointer, measured on a Wii with the sensor bar set to
-# "Above TV": the top of the touchpad lands a bit above the middle of the
-# screen and its middle at the bottom (screen = 0.4 + 1.2 * touch). This
-# undoes that, so the whole touchpad covers the whole screen.
-ABOVE_OFFSET = 0.4
-ABOVE_SCALE = 1.2
-NUDGE_LIMIT = 0.5
-
-
-def aim(touches: tuple, above: bool, nudge: float = 0.0) -> tuple:
-    """Touch positions adjusted for where Fakemote puts the pointer.
-    nudge moves it: negative = higher, in touchpad heights."""
-    if not above and not nudge:
-        return touches
-    out = []
-    for t in touches:
-        if t is None:
-            out.append(None)
-            continue
-        x, y = t
-        if above:
-            y = (y - ABOVE_OFFSET) / ABOVE_SCALE
-        out.append((x, max(-1.0, min(1.0, y + nudge))))
-    return tuple(out)
 
 
 def capture_button(before: set[str], after: set[str]) -> str | None:

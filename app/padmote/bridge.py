@@ -10,15 +10,25 @@ import os
 import time
 from pathlib import Path
 
-from . import ds4
+from . import ds4, gcadapter
 from .controllers import Controller, ControllerManager
-from .mapping import Profile, aim, default_profile, to_pad
+from .mapping import Profile, default_profile, to_pad
 from .store import Store
 
 log = logging.getLogger(__name__)
 
 TICK = 0.004  # 250 Hz, like a DS4 on USB
 KEEPALIVE = 0.05  # resend an unchanged report this often
+
+SWITCH_COMBO = {"share", "options"}  # held this long: switch Wii <-> GameCube mode
+SWITCH_HOLD = 3.0
+GC_RUMBLE = (200, 200)
+MAX_PADS = 2
+# Players set to auto, Wii mode: rebuild the USB side for the number of
+# controllers connected - soon when one arrives, later when one leaves (a
+# controller that went to sleep for a moment shouldn't reconnect everything).
+GROW_AFTER = 2.0
+SHRINK_AFTER = 15.0
 
 # Light bar per player, the same colours Fakemote sets: blue, red, green, pink.
 PLAYER_COLOURS = [(0, 0, 255), (255, 0, 0), (0, 255, 0), (255, 0, 255)]
@@ -70,19 +80,39 @@ class Slot:
 
 
 class Bridge:
-    def __init__(self, store: Store, manager: ControllerManager, nodes: list[Path | None]):
+    def __init__(
+        self,
+        store: Store,
+        manager: ControllerManager,
+        nodes: list[Path | None],
+        mode: str = "wii",
+        forced: int | None = None,
+        on_mode_switch=None,
+        on_resize=None,
+    ):
+        """Wii mode: one node per player (a DS4 each). GameCube mode: one node,
+        the adapter, with a port per player.
+
+        forced: always this many players; None = auto, as many as are
+        connected (GameCube mode: ports come and go by themselves; Wii mode:
+        on_resize(n) is called to rebuild the USB side for n players)."""
         self.store = store
         self.manager = manager
-        self.slots = [Slot(i, n) for i, n in enumerate(nodes)]
+        self.mode = mode
+        self.forced = forced
+        self.on_mode_switch = on_mode_switch
+        self.on_resize = on_resize
+        self._combo_since: dict[str, float] = {}
+        self._resize_since: float | None = None
+        if mode == "gamecube":
+            self.port: Slot | None = Slot(-1, nodes[0] if nodes else None)
+            self.slots = [Slot(i, None) for i in range(forced or MAX_PADS)]
+        else:
+            self.port = None
+            self.slots = [Slot(i, n) for i, n in enumerate(nodes)]
         self.profiles: dict[str, Profile] = {}
         self.capturing: set[str] = set()  # controllers whose input goes to the remap page only
         self.usb_error = ""  # why the USB side isn't working, shown on the page
-        self.load_aim()
-
-    def load_aim(self) -> None:
-        """Touchpad pointer correction (settings aim_above, aim_nudge)."""
-        s = self.store.settings()
-        self.aim_above, self.aim_nudge = s["aim_above"], float(s["aim_nudge"])
 
     # ---- players ----------------------------------------------------
     def assign(self) -> None:
@@ -131,22 +161,83 @@ class Bridge:
         self.store.delete_profile(model)
 
     def pad_state(self, c: Controller) -> ds4.PadState:
-        pad = to_pad(c.raw, self.profile_for(c))
-        pad.touches = aim(pad.touches, self.aim_above, self.aim_nudge)
-        return pad
+        return to_pad(c.raw, self.profile_for(c))
 
     # ---- the loop ---------------------------------------------------
+    def _check_switch(self, c: Controller, pad: ds4.PadState, now: float) -> None:
+        """Create + Options held SWITCH_HOLD seconds: the other mode."""
+        if pad.buttons >= SWITCH_COMBO:
+            since = self._combo_since.setdefault(c.id, now)
+            if now - since >= SWITCH_HOLD and self.on_mode_switch:
+                self._combo_since.clear()
+                self.on_mode_switch()
+        else:
+            self._combo_since.pop(c.id, None)
+
+    def wants_more(self) -> bool:
+        """Room for another controller (the pairing search runs while so)."""
+        return len(self.manager.controllers) < (self.forced or MAX_PADS)
+
+    def _check_resize(self, now: float) -> None:
+        """Wii mode, auto: as many DS4s as connected controllers (1-2)."""
+        if self.forced or self.port or not self.on_resize:
+            return
+        want = max(1, min(MAX_PADS, len(self.manager.controllers)))
+        if want == len(self.slots):
+            self._resize_since = None
+            return
+        if self._resize_since is None:
+            self._resize_since = now
+        if now - self._resize_since >= (GROW_AFTER if want > len(self.slots) else SHRINK_AFTER):
+            self._resize_since = None
+            self.on_resize(want)
+
+    def _tick_gamecube(self, now: float) -> None:
+        pads: list[ds4.PadState | None] = []
+        for s in self.slots:
+            c = self.manager.controllers.get(s.controller_id) if s.controller_id else None
+            if c is None:
+                # Auto: an empty port. Forced: a player with nothing pressed.
+                pads.append(ds4.PadState() if self.forced else None)
+                continue
+            pad = ds4.PadState() if c.id in self.capturing else self.pad_state(c)
+            self._check_switch(c, pad, now)
+            pads.append(pad)
+        port = self.port
+        report = gcadapter.encode(pads)
+        if report != port.last_report or now - port.last_sent >= KEEPALIVE:
+            port.send(report)
+            port.last_report, port.last_sent = report, now
+        for s in self.slots:
+            s.host_reading = port.host_reading
+        out = port.read_output()
+        rumble = gcadapter.decode_output(out) if out else None
+        if rumble is not None:
+            for s, on in zip(self.slots, rumble, strict=False):
+                want = GC_RUMBLE if on else (0, 0)
+                c = self.manager.controllers.get(s.controller_id) if s.controller_id else None
+                if c is not None and want != s.rumble:
+                    s.rumble = want
+                    c.rumble(*want)
+
     async def run(self) -> None:
         for s in self.slots:
             s.open()
+        if self.port:
+            self.port.open()
         neutral = ds4.PadState()
         next_tick = time.monotonic()
         try:
             while True:
                 now = time.monotonic()
-                for s in self.slots:
+                self._check_resize(now)
+                if self.port:
+                    self._tick_gamecube(now)
+                for s in self.slots if not self.port else ():
                     c = self.manager.controllers.get(s.controller_id) if s.controller_id else None
                     pad = neutral if c is None or c.id in self.capturing else self.pad_state(c)
+                    if c is not None:
+                        self._check_switch(c, pad, now)
                     body = ds4.encode(pad, 0)
                     if body != s.last_report or now - s.last_sent >= KEEPALIVE:
                         s.counter = (s.counter + 1) & 0xFFFF
@@ -167,6 +258,8 @@ class Bridge:
         finally:
             for s in self.slots:
                 s.close()
+            if self.port:
+                self.port.close()
 
 
 def set_player_leds(c: Controller, index: int) -> None:

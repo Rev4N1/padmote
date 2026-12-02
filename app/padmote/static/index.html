@@ -79,12 +79,10 @@
 
   <section>
     <h2>Settings</h2>
-    <div class="row"><div class="grow">Players the Wii sees<div class="sub">Changing this restarts padmote for a few seconds.</div></div>
-      <select id="pads"><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
-    <div class="row"><div class="grow">Sensor bar above the TV<div class="sub">Turn on if your Wii's Sensor Bar Position is "Above TV" and the touchpad can't reach the top of the screen.</div></div>
-      <input type="checkbox" id="aim-above" style="width:24px;height:24px"></div>
-    <div class="row"><div class="grow">Touchpad aim<div class="sub" id="aim-info"></div></div>
-      <button id="aim-up">Higher</button> <button id="aim-down">Lower</button></div>
+    <div class="row"><div class="grow">Mode<div class="sub" id="mode-info"></div></div>
+      <select id="mode"><option value="gamecube">GameCube games</option><option value="wii">Wii games</option></select></div>
+    <div class="row"><div class="grow">Players<div class="sub">Auto: as many as there are controllers connected. Changing this restarts padmote for a few seconds.</div></div>
+      <select id="pads"><option value="auto">Auto</option><option value="1">Always 1</option><option value="2">Always 2</option></select></div>
     <div class="row"><div class="grow">Updates<div class="sub" id="update-info"></div></div>
       <button id="update">Update now</button></div>
     <div class="msg" id="settings-msg"></div>
@@ -106,7 +104,8 @@
 
   <section>
     <h2>On the Wii</h2>
-    <div class="sub">Classic Controller by default. <b>L1 + L3</b> switches to Wii Remote + Nunchuk, <b>R1 + R3</b> changes how the right stick or touchpad aims the pointer. HOME is L3 (or PS). For games that want a shake, give <b>Shake</b> a button under <i>Buttons</i> (a DualSense shakes for real).</div>
+    <div class="sub"><b>GameCube games</b> (Nintendont): the controllers are GameCube controllers. ✕ A, □ B, ○ X, △ Y, R1/L1 Z, L2/R2 L/R, Options START. <b>PS</b> quits the game.</div>
+    <div class="sub" style="margin-top:6px"><b>Wii games</b> (Fakemote, IOS 252): Classic Controller by default. <b>L1 + L3</b> switches to Wii Remote + Nunchuk, <b>R1 + R3</b> changes how the right stick or touchpad aims the pointer. HOME is PS. For games that want a shake, give <b>Shake</b> a button under <i>Buttons</i> (a DualSense shakes for real).</div>
   </section>
 </main>
 
@@ -159,10 +158,10 @@ function renderPairing() {
 
 function renderSettings() {
   if (document.activeElement !== $("pads")) $("pads").value = String(status.pads);
-  $("aim-above").checked = !!status.aim_above;
-  const n = Math.round((status.aim_nudge || 0) * 100);
-  $("aim-info").textContent = n === 0 ? "Centred. Use Higher/Lower if the pointer sits off where your finger is."
-    : `Moved ${Math.abs(n)}% ${n < 0 ? "higher" : "lower"}.`;
+  if (document.activeElement !== $("mode")) $("mode").value = status.mode;
+  $("mode-info").textContent = (status.mode === "wii"
+    ? "Wii games through Fakemote (Game IOS 252)."
+    : "GameCube games through Nintendont.") + " Hold Create + Options for 3 s on a controller to switch.";
   const u = status.update || {};
   let t = "Checks GitHub every day.";
   if (u.update_available) t = `Version ${u.latest} is available.`;
@@ -267,19 +266,19 @@ $("remap-reset").onclick = async () => {
 };
 $("pair").onclick = async () => { await api("/api/pair", {}); refresh(); };
 $("pads").onchange = async (e) => {
-  const n = Number(e.target.value);
-  if (!confirm(`Switch to ${n} player(s)? padmote restarts for a few seconds.`)) { e.target.value = status.pads; return; }
+  const n = e.target.value === "auto" ? "auto" : Number(e.target.value);
+  if (!confirm(`Players: ${e.target.selectedOptions[0].textContent}? padmote restarts for a few seconds.`)) { e.target.value = String(status.pads); return; }
   await api("/api/settings", {pads: n});
   $("settings-msg").textContent = "Restarting…";
   setTimeout(() => { $("settings-msg").textContent = ""; refresh(); }, 6000);
 };
-$("aim-above").onchange = async (e) => { await api("/api/settings", {aim_above: e.target.checked}); refresh(); };
-async function nudgeAim(step) {
-  const n = Math.max(-0.5, Math.min(0.5, Math.round(((status.aim_nudge || 0) + step) * 100) / 100));
-  await api("/api/settings", {aim_nudge: n}); refresh();
-}
-$("aim-up").onclick = () => nudgeAim(-0.05);
-$("aim-down").onclick = () => nudgeAim(0.05);
+$("mode").onchange = async (e) => {
+  const label = e.target.selectedOptions[0].textContent;
+  if (!confirm(`Switch to ${label}? padmote restarts for a few seconds.`)) { e.target.value = status.mode; return; }
+  await api("/api/settings", {mode: e.target.value});
+  $("settings-msg").textContent = "Restarting…";
+  setTimeout(() => { $("settings-msg").textContent = ""; refresh(); }, 6000);
+};
 $("update").onclick = async () => {
   await api("/api/update", {});
   $("settings-msg").textContent = "Checking GitHub… if there's a new version, padmote restarts with it in a minute.";

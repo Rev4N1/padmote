@@ -13,7 +13,10 @@ from pathlib import Path
 from .mapping import Profile
 
 DEFAULT_DIR = Path(os.environ.get("PADMOTE_STATE", "/var/lib/padmote"))
-DEFAULT_SETTINGS = {"pads": 1, "aim_above": False, "aim_nudge": 0.0}
+MAX_PADS = 2  # players; two are what has been tested on a Wii
+MODES = ("gamecube", "wii")
+PADS_CHOICES = ("auto", 1, 2)
+DEFAULT_SETTINGS = {"pads": "auto", "mode": "gamecube", "auto_pads": 1}
 
 
 def _read(path: Path, default):
@@ -49,14 +52,17 @@ class Store:
     def settings(self) -> dict:
         s = dict(DEFAULT_SETTINGS)
         s.update(_read(self.settings_path, {}))
+        for gone in ("aim_above", "aim_nudge"):  # from 0.2.0 test builds
+            s.pop(gone, None)
         pads = s.get("pads")
-        if not isinstance(pads, int) or not 1 <= pads <= 4:
+        if isinstance(pads, int) and not isinstance(pads, bool) and pads > MAX_PADS:
+            s["pads"] = MAX_PADS  # from a version that allowed up to 4
+        elif pads not in PADS_CHOICES or isinstance(pads, bool):
             s["pads"] = DEFAULT_SETTINGS["pads"]
-        if not isinstance(s.get("aim_above"), bool):
-            s["aim_above"] = DEFAULT_SETTINGS["aim_above"]
-        nudge = s.get("aim_nudge")
-        if not isinstance(nudge, (int, float)) or isinstance(nudge, bool) or not -0.5 <= nudge <= 0.5:
-            s["aim_nudge"] = DEFAULT_SETTINGS["aim_nudge"]
+        if s.get("auto_pads") not in range(1, MAX_PADS + 1) or isinstance(s.get("auto_pads"), bool):
+            s["auto_pads"] = DEFAULT_SETTINGS["auto_pads"]
+        if s.get("mode") not in MODES:
+            s["mode"] = DEFAULT_SETTINGS["mode"]
         return s
 
     def save_settings(self, **changes) -> dict:

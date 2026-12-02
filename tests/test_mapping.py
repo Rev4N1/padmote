@@ -81,10 +81,10 @@ def test_analog_trigger_sets_digital_bit_past_half():
     assert pad.l2_analog == 200 and "l2" in pad.buttons
 
 
-def test_home_button_is_l3_macro():
+def test_home_button_is_ps():
     raw = ds5()
     raw.keys = {m.BTN_MODE}
-    assert to_pad(raw, default_profile(raw.absinfo, DS5_KEYS)).buttons == {"l3"}
+    assert to_pad(raw, default_profile(raw.absinfo, DS5_KEYS)).buttons == {"ps"}  # Fakemote: HOME; Nintendont: quit
 
 
 def test_macros_press_combinations():
@@ -179,18 +179,3 @@ def test_profile_json_round_trip_drops_junk():
     assert p.buttons == {"key:1": "cross"}
     assert p.axes == {"lx": {"code": 0, "invert": True}}
     assert Profile.from_json(p.to_json()).to_json() == p.to_json()
-
-
-def test_aim_for_a_sensor_bar_above_the_tv():
-    from padmote.mapping import ABOVE_OFFSET, ABOVE_SCALE, aim
-
-    touches = ((0.2, 0.0), None)
-    assert aim(touches, False) is touches  # nothing to do
-    (x, y), none = aim(touches, True)
-    assert x == 0.2 and none is None
-    # Where Fakemote then puts it on screen (0 = top, 1 = bottom):
-    for t in (0.0, 0.5, 1.0):
-        y = aim(((0, t), None), True)[0][1]
-        assert abs(ABOVE_OFFSET + ABOVE_SCALE * y - t) < 1e-9
-    assert aim(((0, 0.5), None), False, -0.1)[0][1] == 0.4  # nudge: higher
-    assert aim(((0, 0.0), None), True, -0.9)[0][1] == -1.0  # clamped

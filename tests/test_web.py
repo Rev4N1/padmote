@@ -51,7 +51,7 @@ async def test_status_lists_players(aiohttp_client, tmp_path):
     app, _, c, _, _ = make(tmp_path)
     client = await aiohttp_client(app)
     data = await (await client.get("/api/status")).json()
-    assert data["pads"] == 2
+    assert data["pads"] == "auto" and data["players"] == 2
     assert data["slots"][0]["controller"]["id"] == c.id
     assert data["slots"][1]["controller"] is None
     assert data["controllers"][0]["slot"] == 0
@@ -102,11 +102,13 @@ async def test_unknown_controller_and_target(aiohttp_client, tmp_path):
 async def test_settings_restart(aiohttp_client, tmp_path):
     app, _, _, _, restarted = make(tmp_path)
     client = await aiohttp_client(app)
-    assert (await client.post("/api/settings", json={"pads": 7})).status == 400
-    r = await client.post("/api/settings", json={"pads": 3})
+    assert (await client.post("/api/settings", json={"pads": 3})).status == 400
+    assert (await client.post("/api/settings", json={"mode": "n64"})).status == 400
+    r = await client.post("/api/settings", json={"pads": 2, "mode": "wii"})
     assert (await r.json())["restarting"]
     await asyncio.sleep(0.7)
-    assert restarted and Store(tmp_path).settings()["pads"] == 3
+    s = Store(tmp_path).settings()
+    assert restarted and s["pads"] == 2 and s["mode"] == "wii"
 
 
 async def test_pair_and_swap(aiohttp_client, tmp_path):
@@ -152,15 +154,18 @@ async def test_index_served(aiohttp_client, tmp_path):
     assert r.status == 200 and "padmote" in await r.text()
 
 
-async def test_aim_settings_apply_without_restart(aiohttp_client, tmp_path):
-    app, bridge, _, _, restarted = make(tmp_path)
-    client = await aiohttp_client(app)
-    assert (await client.post("/api/settings", json={"aim_nudge": 3})).status == 400
-    assert (await client.post("/api/settings", json={"aim_above": "yes"})).status == 400
-    r = await client.post("/api/settings", json={"aim_above": True, "aim_nudge": -0.05})
-    assert (await r.json())["ok"]
-    assert bridge.aim_above and bridge.aim_nudge == -0.05 and not restarted
-    data = await (await client.get("/api/status")).json()
-    assert data["aim_above"] is True and data["aim_nudge"] == -0.05
-    s = Store(tmp_path).settings()
-    assert s["aim_above"] is True and s["pads"] == 1
+def test_auto_players_resize_after_a_delay(tmp_path):
+    from padmote import bridge as b
+
+    _, bridge, c, _, _ = make(tmp_path)  # Wii mode, auto, 2 DS4s, 1 controller
+    sizes = []
+    bridge.on_resize = sizes.append
+    bridge._check_resize(0.0)
+    bridge._check_resize(b.SHRINK_AFTER - 1)
+    assert sizes == []  # a controller may just have gone to sleep
+    bridge._check_resize(b.SHRINK_AFTER + 0.1)
+    assert sizes == [1]
+    bridge.forced = 2
+    bridge._check_resize(100.0)
+    bridge._check_resize(200.0)
+    assert sizes == [1]  # forced: never

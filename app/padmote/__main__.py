@@ -31,13 +31,18 @@ async def serve(port: int) -> None:
     from .web import make_app
 
     store = Store()
-    pads = store.settings()["pads"]
+    settings = store.settings()
+    mode = settings["mode"]
+    forced = settings["pads"] if settings["pads"] != "auto" else None
+    # GameCube mode: one adapter whatever the players. Wii mode: a DS4 per
+    # player; on auto, as many as were connected last time (on_resize).
+    pads = forced or settings["auto_pads"]
     # A USB problem must not take the web page down with it: the page is
     # where it gets reported, since there's no screen and no login.
     usb_error = ""
     nodes: list = [None] * pads
     try:
-        functions = gadget.create(pads)
+        functions = gadget.create(pads, mode=mode)
         for _ in range(50):  # the /dev/hidgN nodes appear a moment after binding
             try:
                 nodes = gadget.device_nodes(functions)
@@ -46,15 +51,40 @@ async def serve(port: int) -> None:
                 await asyncio.sleep(0.1)
         else:
             nodes = gadget.device_nodes(functions)
-        nodes = gadget.player_order(nodes)
-        log.info("padmote %s: %d player(s) on %s", __version__, pads, ", ".join(map(str, nodes)))
+        if mode == gadget.WII:
+            nodes = gadget.player_order(nodes)
+        log.info(
+            "padmote %s: %s mode, players %s, on %s",
+            __version__,
+            mode,
+            forced or "auto",
+            ", ".join(map(str, nodes)),
+        )
     except (gadget.GadgetError, OSError) as e:
         usb_error = str(e)
         log.error("USB side not working: %s", e)
 
     bridge: Bridge | None = None
     manager = ControllerManager(on_change=lambda: bridge and bridge.assign())
-    bridge = Bridge(store, manager, nodes)
+
+    def restart() -> None:
+        # Exit non-zero: systemd (Restart=always) starts it again, and the
+        # gadget is rebuilt with the new mode/number of players.
+        log.info("restarting to apply settings")
+        os._exit(3)
+
+    def switch_mode() -> None:
+        other = gadget.WII if mode == gadget.GAMECUBE else gadget.GAMECUBE
+        log.info("Create + Options held: switching to %s mode", other)
+        store.save_settings(mode=other)
+        restart()
+
+    def resize(n: int) -> None:
+        log.info("players on auto: %d connected, reconnecting to the Wii as %d", n, n)
+        store.save_settings(auto_pads=n)
+        restart()
+
+    bridge = Bridge(store, manager, nodes, mode=mode, forced=forced, on_mode_switch=switch_mode, on_resize=resize)
     bridge.usb_error = usb_error
     pairing = bt.Pairing()
 
@@ -62,12 +92,6 @@ async def serve(port: int) -> None:
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
-
-    def restart() -> None:
-        # Exit non-zero: systemd (Restart=always) starts it again, and the
-        # gadget is rebuilt with the new number of players.
-        log.info("restarting to apply settings")
-        os._exit(3)
 
     app = make_app(bridge, pairing, store.root, restart)
     runner = web.AppRunner(app, access_log=None)
@@ -78,7 +102,7 @@ async def serve(port: int) -> None:
     tasks = [asyncio.ensure_future(manager.run()), asyncio.ensure_future(bridge.run())]
     # ...these are helpers (the Wi-Fi check ends after a minute, by design).
     helpers = [
-        asyncio.ensure_future(pairing.auto(lambda: len(manager.controllers) < len(bridge.slots))),
+        asyncio.ensure_future(pairing.auto(bridge.wants_more)),
         asyncio.ensure_future(wifi.fallback()),
     ]
     stopper = asyncio.ensure_future(stop.wait())

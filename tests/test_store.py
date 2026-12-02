@@ -4,11 +4,19 @@ from padmote.store import Store
 
 def test_settings_defaults_and_validation(tmp_path):
     s = Store(tmp_path)
-    assert s.settings()["pads"] == 1
-    s.save_settings(pads=4)
-    assert Store(tmp_path).settings()["pads"] == 4
-    s.save_settings(pads=9)
-    assert s.settings()["pads"] == 1  # invalid value ignored
+    assert s.settings()["pads"] == "auto" and s.settings()["auto_pads"] == 1
+    s.save_settings(pads=2)
+    assert Store(tmp_path).settings()["pads"] == 2
+    s.save_settings(pads=4)  # from a version that allowed 4
+    assert s.settings()["pads"] == 2
+    s.save_settings(pads="two", auto_pads=9)
+    assert s.settings()["pads"] == "auto"  # invalid values ignored
+    assert s.settings()["auto_pads"] == 1
+    assert s.settings()["mode"] == "gamecube"
+    s.save_settings(mode="n64")
+    assert s.settings()["mode"] == "gamecube"
+    s.save_settings(mode="wii")
+    assert Store(tmp_path).settings()["mode"] == "wii"
 
 
 def test_profiles(tmp_path):
@@ -22,4 +30,4 @@ def test_profiles(tmp_path):
 
 def test_corrupt_file_falls_back(tmp_path):
     (tmp_path / "settings.json").write_text("{not json")
-    assert Store(tmp_path).settings()["pads"] == 1
+    assert Store(tmp_path).settings()["pads"] == "auto"

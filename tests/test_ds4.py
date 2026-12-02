@@ -118,18 +118,9 @@ def test_descriptor_report_sizes():
     assert ds4.report_descriptor()[-1] == 0xC0
 
 
-def fakemote_y(report: bytes) -> int:
-    """What Fakemote's DS4 driver stores for finger 1's y: s16(y * 0x7fff / 940)."""
-    f = report[35:39]
-    row = (f[2] >> 4) | (f[3] << 4)
-    v = row * 0x7FFF // 940
-    return v - 0x10000 if v >= 0x8000 else v
-
-
-def test_touch_above_the_top_edge_wraps_to_negative_in_fakemote():
-    assert fakemote_y(encode(PadState(touches=((0.5, 0.0), None)), 0)) == 0
-    for want in (-0.05, -0.33, -0.6, -1.0):
-        got = fakemote_y(encode(PadState(touches=((0.5, want), None)), 0)) / 0x7FFF
-        assert got < 0 and abs(got - want) < 0.002, (want, got)
-    # Further up never wraps back round to the bottom.
-    assert fakemote_y(encode(PadState(touches=((0.5, -5.0), None)), 0)) < 0
+def test_touch_rows_stay_on_the_touchpad():
+    """Fakemote v0.5.1 reads the row unsigned: anything past the touchpad puts
+    its pointer dot outside the camera's range (seen freezing a game)."""
+    for y in (-5.0, -0.3, 0.0, 1.0, 7.0):
+        f = encode(PadState(touches=((0.5, y), None)), 0)[35:39]
+        assert 0 <= (f[2] >> 4) | (f[3] << 4) <= ds4.TOUCH_H - 1

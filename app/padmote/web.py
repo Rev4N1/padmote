@@ -17,6 +17,7 @@ from aiohttp import web
 from . import __version__, bt, wifi
 from .bridge import Bridge
 from .mapping import AXES, MACROS, TARGETS, WII_LABELS, Profile, capture_axis, capture_button, input_label
+from .store import MAX_PADS, MODES, PADS_CHOICES
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -64,14 +65,14 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
         return web.json_response(
             {
                 "version": __version__,
-                "pads": len(bridge.slots),
+                "pads": bridge.forced or "auto",
+                "players": len(bridge.slots),
+                "mode": bridge.mode,
                 "slots": slots,
                 "controllers": [dict(c.info(), slot=bridge.slot_of(c.id)) for c in ctrls.values()],
                 "pairing": pairing.info(),
                 "update": upd,
                 "usb_error": bridge.usb_error,
-                "aim_above": bridge.aim_above,
-                "aim_nudge": bridge.aim_nudge,
             }
         )
 
@@ -243,19 +244,18 @@ def make_app(bridge: Bridge, pairing: bt.Pairing, state_dir: Path, restart) -> w
     @routes.post("/api/settings")
     async def settings(req):
         data = await req.json()
-        if "aim_above" in data or "aim_nudge" in data:
-            # Touchpad aim: takes effect at once, no restart.
-            above = data.get("aim_above", bridge.aim_above)
-            nudge = data.get("aim_nudge", bridge.aim_nudge)
-            if not isinstance(above, bool) or not isinstance(nudge, (int, float)) or not -0.5 <= nudge <= 0.5:
-                return _json_error(400, "aim_above must be true/false, aim_nudge -0.5 to 0.5")
-            bridge.store.save_settings(aim_above=above, aim_nudge=round(float(nudge), 2))
-            bridge.load_aim()
-            return web.json_response({"ok": True})
-        pads = data.get("pads")
-        if pads not in (1, 2, 3, 4):
-            return _json_error(400, "players must be 1-4")
-        bridge.store.save_settings(pads=pads)
+        changes = {}
+        if "mode" in data:
+            if data["mode"] not in MODES:
+                return _json_error(400, "mode must be gamecube or wii")
+            changes["mode"] = data["mode"]
+        if "pads" in data:
+            if data["pads"] not in PADS_CHOICES or isinstance(data["pads"], bool):
+                return _json_error(400, f"players must be auto or 1-{MAX_PADS}")
+            changes["pads"] = data["pads"]
+        if not changes:
+            return _json_error(400, "nothing to change")
+        bridge.store.save_settings(**changes)
         # The USB side is rebuilt on start: restart shortly after replying.
         asyncio.get_running_loop().call_later(0.5, restart)
         return web.json_response({"ok": True, "restarting": True})

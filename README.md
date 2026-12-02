@@ -88,13 +88,38 @@ On the page:
 - **Buttons** next to a player: tap a Wii button, press the one you want on
   the controller. **Shake** is there too, for games that want a shake (a
   DualSense also shakes for real).
-- **Players the Wii sees**: 1 by default. Two players through one USB plug is
-  the one thing not proven yet; if player 1 stops working, set it back to 1.
+- **Mode**: GameCube games or Wii games (see below).
+- **Players**: *Auto* (the default) follows how many controllers are
+  connected, 1 or 2. *Always 1* / *Always 2* fix it: with *Always 2*, player 2
+  is there for the game even before its controller connects. (In Wii mode a
+  change of players reconnects padmote to the Wii, so on *Auto* that happens a
+  couple of seconds after a 2nd controller connects, or 15 s after it leaves.)
 - **Show the log**, if something goes wrong.
 
 Wi-Fi is only for the page and for updates: playing doesn't need it.
 
-## On the Wii
+## On the Wii: two modes
+
+padmote is one of two USB devices, and the Wii only reads each one in its own
+kind of game. **Hold Create + Options for 3 seconds** on a controller (or use
+the page) to switch; padmote reconnects in a few seconds.
+
+**GameCube mode** (the default) - GameCube games through Nintendont. padmote
+is Nintendo's Wii U GameCube adapter, which Nintendont supports by itself:
+player 1 and 2 are GameCube ports 1 and 2 (or the first free ones, if real
+GameCube controllers are plugged in).
+
+| DualSense | GameCube |
+|---|---|
+| ✕ / □ / ○ / △ | A / B / X / Y |
+| L1 or R1 | Z |
+| L2 / R2 | L / R (analog, click at full press) |
+| Options | START |
+| Sticks | Stick / C-stick |
+| PS | quit the game (Nintendont) |
+
+**Wii mode** - Wii games through Fakemote (Game IOS 252): a Wii Remote with a
+Classic Controller or Nunchuk per player.
 
 | DualSense | Classic Controller | Wii Remote + Nunchuk |
 |---|---|---|
@@ -102,13 +127,11 @@ Wi-Fi is only for the page and for updates: playing doesn't need it.
 | L1 / R1 | L / R | C / Z |
 | L2 / R2 | ZL / ZR | - |
 | Create / Options | − / + | − / + |
-| L3 or PS | HOME | HOME |
+| PS | HOME | HOME |
 | Sticks | Left / right stick | Nunchuk stick / pointer |
 | **L1 + L3** | switch to Nunchuk | switch to Classic |
 | **R1 + R3** | pointer: touchpad, or right stick | |
 
-**GameCube games** (Nintendont) also work for player 1: Nintendont sees the Pi
-as a USB DualShock 4 and uses its `054C_05C4.ini` controller profile.
 
 ## Limits
 
@@ -116,7 +139,8 @@ as a USB DualShock 4 and uses its `054C_05C4.ini` controller profile.
   own menus use a Wii Remote.
 - **Pointer:** from the touchpad or the right stick, not by aiming. Motion is
   tilt and shake.
-- **Players:** 1 for sure; 2–4 untested.
+- **Players:** 2. Two in Wii mode are tested on a Wii; GameCube mode is new
+  and not yet tested on one.
 
 ## Troubleshooting
 
