@@ -76,11 +76,9 @@ def create(
     _write(g / "bcdDevice", "0x0100")
     _write(g / "bcdUSB", "0x0200")
     _write(g / "bDeviceClass", "0x00")
-    if gc:
-        # The real adapter is a full-speed (USB 1.1) device. Presented at high
-        # speed, the Wii hands it to its USB 2.0 driver, the one the hard drive
-        # uses, and USB Loader GX hangs on a black screen when it starts.
-        _write(g / "max_speed", "full-speed")
+    # Both real devices (Wii U GameCube adapter and DualShock 4) are USB
+    # full-speed (12 Mbps), keeping them off the Wii's USB 2.0 HDD driver.
+    _write(g / "max_speed", "full-speed")
     strings = g / "strings" / "0x409"
     strings.mkdir(parents=True, exist_ok=True)
     _write(strings / "manufacturer", "Nintendo" if gc else "Sony Computer Entertainment")

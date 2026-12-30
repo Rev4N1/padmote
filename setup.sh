@@ -80,8 +80,21 @@ Unattended-Upgrade::Automatic-Reboot-Time "04:30";
 EOF
     systemctl enable unattended-upgrades >/dev/null 2>&1 || true
     systemctl start unattended-upgrades >/dev/null 2>&1 || true
+    # The Pi shares the Wii's 5 V USB rail with a hard drive: throttle
+    # background apt runs so they don't spike all 4 cores mid-game.
+    local apt_dropin_changed=0 u
+    for u in apt-daily.service apt-daily-upgrade.service; do
+        if write_if_changed "/etc/systemd/system/${u}.d/low-power.conf" <<'EOF'
+[Service]
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=25%
+EOF
+        then apt_dropin_changed=1; fi
+    done
+    [ "$apt_dropin_changed" = 0 ] || systemctl daemon-reload
     [ -e /run/reboot-required ] && NEED_REBOOT=1
-    ok "updates install themselves, rebooting at 04:30 if needed"
+    ok "updates install themselves (throttled), rebooting at 04:30 if needed"
 
     hdr "Name"
     # The page is promised at http://padmote.local, so the Pi is called padmote
@@ -131,11 +144,13 @@ EOF
            -e '/^dtoverlay=disable-bt$/d' "$CFG"
     [ -z "$(tail -c1 "$CFG")" ] || echo >> "$CFG"
     [ "$(awk '/^\[/ {s=$0} END {print s}' "$CFG")" = "[all]" ] || echo "[all]" >> "$CFG"
-    for l in gpu_mem=16 dtparam=act_led_trigger=none dtparam=act_led_activelow=on; do
+    # Cap the CPU at 600 MHz (its lowest voltage step) to avoid 5 V current
+    # spikes on the Wii's USB port, which shares power with the hard drive.
+    for l in gpu_mem=16 arm_freq=600 dtparam=act_led_trigger=none dtparam=act_led_activelow=on; do
         config_line "$l"
     done
     [ "$(md5sum < "$CFG")" = "$before" ] || NEED_REBOOT=1
-    ok "LED, display, audio, consoles off; Bluetooth on"
+    ok "LED, display, audio, consoles off; CPU 600 MHz; Bluetooth on"
 }
 
 # ---- wifi: home network, or padmote's own hotspot --------------------

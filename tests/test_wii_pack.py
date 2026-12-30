@@ -56,6 +56,7 @@ def test_build_pack():
     d2x = _zip(
         {
             "apps/d2x-cios-installer/boot.dol": b"dol",
+            "apps/d2x-cios-installer/meta.xml": b"<app><name>d2x cIOS Installer</name></app>",
             "apps/d2x-cios-installer/ciosmaps.xml": CIOSMAPS.encode(),
             "apps/d2x-cios-installer/d2x-v11-beta3/EHCI.app": b"ehci",
         }
@@ -63,9 +64,11 @@ def test_build_pack():
     fm = _zip({"FAKEMOTE.app": b"fakemote"})
     out = zipfile.ZipFile(io.BytesIO(pack.build(d2x, fm, "1.2.3")))
     names = set(out.namelist())
-    assert "apps/d2x-cios-installer/d2x-v11-beta3/FAKEMOTE.app" in names
-    assert out.read("apps/d2x-cios-installer/d2x-v11-beta3/FAKEMOTE.app") == b"fakemote"
-    assert b'module="FAKEMOTE"' in out.read("apps/d2x-cios-installer/ciosmaps.xml")
+    assert "apps/d2x-fakemote/d2x-v11-beta3/FAKEMOTE.app" in names
+    assert "apps/d2x-cios-installer/boot.dol" not in names
+    assert out.read("apps/d2x-fakemote/d2x-v11-beta3/FAKEMOTE.app") == b"fakemote"
+    assert b'module="FAKEMOTE"' in out.read("apps/d2x-fakemote/ciosmaps.xml")
+    assert b"<name>d2x cIOS Installer (Fakemote)</name>" in out.read("apps/d2x-fakemote/meta.xml")
     readme = out.read("README-padmote.txt").decode()
     assert "1.2.3" in readme and "v11-beta3" in readme and "252" in readme
 

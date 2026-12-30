@@ -78,4 +78,6 @@ jobs:
               --generate-notes --verify-tag
       - name: install.sh can fetch and verify it
         if: github.ref_type == 'tag'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: PADMOTE_REPO="$GITHUB_REPOSITORY" PADMOTE_DRY_RUN=1 bash install.sh

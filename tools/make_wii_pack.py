@@ -19,13 +19,16 @@ import zipfile
 from pathlib import PurePosixPath
 
 BASE_IOS = 58  # works with both rear USB ports (Fakemote's advice)
+PACK_APP_DIR = PurePosixPath("apps/d2x-fakemote")
 README = """padmote Wii pack
 ================
 
 d2x cIOS Installer with Fakemote added (padmote {version}).
 
 1. Copy the "apps" folder in this zip to the root of your Wii's SD card.
-2. On the Wii, open the Homebrew Channel -> d2x cIOS Installer.
+   (Installed under apps/d2x-fakemote/ so it won't overwrite ModMii's
+   apps/d2x-cios-installer/.)
+2. On the Wii, open the Homebrew Channel -> d2x cIOS Installer (Fakemote).
 3. Choose: cIOS = d2x {d2x}, IOS base = 58, slot = 252 (or another free slot:
    ModMii setups already use 248-251). Install.
 4. USB Loader GX: game -> settings -> Game Load -> Game IOS = 252.
@@ -101,11 +104,17 @@ def build(d2x_zip: bytes, fakemote_zip: bytes, version: str = "dev", fakemote_ve
         for n in names:
             if n.endswith("/"):
                 continue
+            p = PurePosixPath(n)
             data = src.read(n)
-            if PurePosixPath(n) == maps_path:
+            if p == maps_path:
                 data = add_fakemote(data.decode("utf-8")).encode("utf-8")
-            dst.writestr(n, data)
-        dst.writestr(str(app_dir / d2x_name / "FAKEMOTE.app"), fm.read(apps[0]))
+            elif p == app_dir / "meta.xml":
+                text = data.decode("utf-8")
+                text = re.sub(r"<name>.*?</name>", "<name>d2x cIOS Installer (Fakemote)</name>", text, count=1)
+                data = text.encode("utf-8")
+            dest = str(PACK_APP_DIR / p.relative_to(app_dir)) if p.is_relative_to(app_dir) else n
+            dst.writestr(dest, data)
+        dst.writestr(str(PACK_APP_DIR / d2x_name / "FAKEMOTE.app"), fm.read(apps[0]))
         dst.writestr(
             "README-padmote.txt",
             README.format(

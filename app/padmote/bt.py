@@ -27,7 +27,8 @@ STUCK_KERNEL = r"hci[0-9]+: (command 0x[0-9a-f]+ tx timeout|link tx timeout|opco
 BCM_DRIVER = Path("/sys/bus/serial/drivers/hci_uart_bcm")
 PAIR_TIMEOUT = 60  # "Pair" on the web page
 AUTO_SCAN = 12  # automatic pairing: look this long...
-AUTO_PAUSE = 8  # ...then rest this long, so connected controllers keep a quiet radio
+AUTO_PAUSE = 8  # ...then rest this long
+AUTO_IDLE = 60  # recheck this often once a controller is already paired
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\x01|\x02")
 _SEEN_DEVICE = re.compile(r"\[(?:NEW|CHG)\] Device ([0-9A-F:]{17})")
 _MAC = re.compile(r"^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
@@ -208,11 +209,17 @@ class Pairing:
         return {"status": self.status, "message": self.message}
 
     async def auto(self, want_more) -> None:
-        """Pair without the web page: while fewer controllers are connected
-        than there are players, look for one in pairing mode every so often.
-        Holding PS + Create on a DualSense is then all it takes."""
+        """Pair without the web page on first setup: while no controller is
+        paired yet, look for one in pairing mode every so often so holding
+        PS + Create is all it takes. Once at least one is paired, stop
+        scanning: paired controllers reconnect on their own without a scan,
+        and continuous scanning adds periodic RF/5V spikes while playing with
+        a real Wii Remote. To pair another controller, use "Search now"."""
         while True:
             if want_more() and not self.busy():
+                if await paired_gamepads():
+                    await asyncio.sleep(AUTO_IDLE)
+                    continue
                 self.start(timeout=AUTO_SCAN, auto=True)
                 await self.task
             await asyncio.sleep(AUTO_PAUSE)

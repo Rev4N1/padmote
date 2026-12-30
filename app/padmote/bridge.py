@@ -89,6 +89,7 @@ class Slot:
         self.counter = 0
         self.rumble = (0, 0)
         self.host_reading = False
+        self.last_read = 0.0
         self.extension = "nunchuk"  # Wii mode: what Fakemote makes of this DS4
         self.requests_down: set[str] = set()
         self.combo: str | None = None  # the Fakemote combo padmote is pressing
@@ -119,6 +120,7 @@ class Slot:
         try:
             os.write(self.fd, report)
             self.host_reading = True
+            self.last_read = time.monotonic()
         except BlockingIOError:
             # The Wii hasn't read the last one (or is off): drop, try later.
             self.host_reading = False
@@ -234,7 +236,8 @@ class Bridge:
         nothing else on the Wii reads it). Rebuilding the USB side now would
         unplug the controller under the game, and Fakemote can freeze the Wii
         on that, so mode switches and player changes wait for the game to end."""
-        return any(s.host_reading for s in self.slots)
+        now = time.monotonic()
+        return any(s.host_reading or (s.last_read > 0 and now - s.last_read < 1.0) for s in self.slots)
 
     def _check_switch(self, c: Controller, pad: ds4.PadState, now: float) -> None:
         """Create + Options held SWITCH_HOLD seconds: the other mode (not

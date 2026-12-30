@@ -22,7 +22,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 printf 'Finding the latest padmote release...\n'
-api=$(curl -fsSL --retry 3 "https://api.github.com/repos/$REPO/releases/latest") \
+auth=()
+[ -n "${GITHUB_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+api=$(curl -fsSL --retry 3 "${auth[@]}" "https://api.github.com/repos/$REPO/releases/latest") \
     || die "can't reach GitHub - is the Pi on the internet?"
 version=$(printf '%s' "$api" | sed -n 's/.*"tag_name": *"v\{0,1\}\([0-9.]*\)".*/\1/p' | head -n1)
 [ -n "$version" ] || die "no release found in $REPO"

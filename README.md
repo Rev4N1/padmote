@@ -52,9 +52,11 @@ removes Raspberry Pi OS's own "USB gadget mode").
 ### 2. The Wii (once)
 
 1. Download **`padmote-wii-sd.zip`** from the [latest release](https://github.com/Rev4N1/padmote/releases/latest) and copy its `apps`
-   folder to the root of the Wii's SD card.
-2. On the Wii: Homebrew Channel → **d2x cIOS Installer**. Choose IOS base
-   **58** and slot **252** (a ModMii setup already uses 248–251), and install.
+   folder to the root of the Wii's SD card (unpacks to `apps/d2x-fakemote/` so
+   it won't overwrite ModMii's `apps/d2x-cios-installer/`).
+2. On the Wii: Homebrew Channel → **d2x cIOS Installer (Fakemote)**. Choose IOS
+   base **58** and slot **252** (a ModMii setup already uses 248–251), and
+   install.
 3. USB Loader GX: pick a game → its settings → *Game Load* → **Game IOS = 252**.
    Once it works, set it for every game in *Settings → Global Settings →
    Loader Settings → Game IOS*.
@@ -192,12 +194,19 @@ the light stays right; white outside games is normal (no Fakemote running).
   USB side has a problem.
 - **The controller won't pair:** put it in pairing mode again; if it was paired
   to a PS5 before, that's fine. Or press **Search now** on the page. padmote
-  only searches by itself while no controller is connected.
+  only searches by itself until a first controller is paired; after that, use
+  **Search now** to add another controller.
 - **The Wii froze:** padmote never unplugs its controllers from the Wii during
   a game (Fakemote can freeze the Wii on that): updates, mode switches and
   player changes wait until you quit the game. Avoid *Reconnect* in the HOME
   menu: padmote's Wii Remotes reconnect by themselves, and letting the
-  Reconnect screen run out without pressing anything can freeze the Wii.
+  Reconnect screen run out without pressing anything can freeze the Wii. If a
+  bus-powered USB hard drive freezes mid-game while the Pi is also plugged into
+  the Wii's USB port, the two devices may be overloading the Wii's shared 5 V
+  USB rail: power the hard drive with a Y-cable / powered USB hub, or power the
+  Pi from a wall charger (`PWR`) using a USB data-only cable / 5 V power
+  blocker to the Wii (never connect a regular power+data cable to the Wii while
+  also powering `PWR`, as the Pi Zero's two 5 V rails are tied together).
 - **The controller turns off in a game and PS doesn't bring it back:** the
   Pi's Bluetooth chip got stuck (the log shows `hci0: ... tx timeout`).
   padmote notices within a few seconds and restarts the chip; then PS

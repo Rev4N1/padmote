@@ -16,6 +16,7 @@ def test_create_builds_one_hid_function_per_player(tmp_path):
     g = configfs / "usb_gadget" / "padmote"
     assert (g / "idVendor").read_text() == "0x054c"
     assert (g / "idProduct").read_text() == "0x05c4"
+    assert (g / "max_speed").read_text() == "full-speed"
     assert (g / "UDC").read_text() == "3f980000.usb"
     assert [f.name for f in functions] == ["hid.pad0", "hid.pad1", "hid.pad2"]
     for f in functions:
